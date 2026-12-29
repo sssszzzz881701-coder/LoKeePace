@@ -70,6 +70,7 @@ fun ChallengesScreen(
                 state = state,
                 activeIconStyle = activeIconStyle,
                 showLargeBrand = false,
+                showDeviceStatus = false,
                 onOpenBleSheet = onOpenBleSheet,
                 onOpenSettings = onOpenSettings
             )
@@ -141,36 +142,60 @@ fun ChallengesScreen(
             }
         }
 
-        item(key = "challenge_christmas") {
-            AtmosphericChallengeCard(
-                badgeText = "Осталось 2 дня",
-                badgeBg = Color(0xFF452C32),
-                title = "Рождественский вызов",
-                subtitle = "Цель: 7, 15 или 20 дней активности",
-                participants = "14 820 участников",
-                accent = LoKeeColors.Rose,
-                glowColor = Color(0xFF8C5E65),
-                icon = Icons.Rounded.EmojiEvents,
-                onJoin = {
-                    Toast.makeText(context, "Вызов «Рождественский вызов» — скоро подключим трекер", Toast.LENGTH_SHORT).show()
-                }
-            )
+        if (selectedSegment == 0 || selectedSegment == 2) {
+            item(key = "challenge_christmas") {
+                AtmosphericChallengeCard(
+                    badgeText = "Осталось 2 дня",
+                    badgeBg = Color(0xFF452C32),
+                    title = "Рождественский вызов",
+                    subtitle = "Цель: 7, 15 или 20 дней активности",
+                    participants = "14 820 участников",
+                    accent = LoKeeColors.Rose,
+                    glowColor = Color(0xFF8C5E65),
+                    icon = Icons.Rounded.EmojiEvents,
+                    onJoin = {
+                        Toast.makeText(context, "Вызов «Рождественский вызов» — скоро подключим трекер", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
         }
 
-        item(key = "challenge_newyear") {
-            AtmosphericChallengeCard(
-                badgeText = "Начало через 3 дня",
-                badgeBg = Color(0xFF173B30),
-                title = "Новогодний вызов",
-                subtitle = "Цель: 7, 15 или 20 дней активности",
-                participants = "9 340 записались",
-                accent = LoKeeColors.MintEmerald,
-                glowColor = Color(0xFF497E6E),
-                icon = Icons.Rounded.CalendarToday,
-                onJoin = {
-                    Toast.makeText(context, "Вызов «Новогодний вызов» — скоро подключим трекер", Toast.LENGTH_SHORT).show()
+        if (selectedSegment == 0 || selectedSegment == 2) {
+            item(key = "challenge_newyear") {
+                AtmosphericChallengeCard(
+                    badgeText = "Начало через 3 дня",
+                    badgeBg = Color(0xFF173B30),
+                    title = "Новогодний вызов",
+                    subtitle = "Цель: 7, 15 или 20 дней активности",
+                    participants = "9 340 записались",
+                    accent = LoKeeColors.MintEmerald,
+                    glowColor = Color(0xFF497E6E),
+                    icon = Icons.Rounded.CalendarToday,
+                    onJoin = {
+                        Toast.makeText(context, "Вызов «Новогодний вызов» — скоро подключим трекер", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        }
+
+        if (selectedSegment == 1) {
+            item(key = "challenge_empty_done") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.verticalGradient(listOf(LoKeeColors.SurfaceCard, LoKeeColors.SurfaceCardBottom)))
+                        .luminousBorder(RoundedCornerShape(22.dp))
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Пройденных вызовов пока нет — заверши первую серию тренировок!",
+                        color = LoKeeColors.TextSecondary,
+                        fontSize = 13.5.sp
+                    )
                 }
-            )
+            }
         }
     }
 }

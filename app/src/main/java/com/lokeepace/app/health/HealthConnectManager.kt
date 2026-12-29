@@ -126,7 +126,8 @@ class HealthConnectManager(private val context: Context) {
             clientRecordId = sessionKey
         )
 
-        val exerciseType = if (state.speedKmh >= 6.2) {
+        val effectiveSpeedKmh = if (state.avgSpeedKmh > 0.0) state.avgSpeedKmh else state.speedKmh
+        val exerciseType = if (effectiveSpeedKmh >= 6.2) {
             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL
         } else {
             ExerciseSessionRecord.EXERCISE_TYPE_WALKING
@@ -174,7 +175,7 @@ class HealthConnectManager(private val context: Context) {
                 metadata = metadata
             )
         }
-        if (state.speedKmh > 0.0) {
+        if (effectiveSpeedKmh > 0.0) {
             records += SpeedRecord(
                 startTime = startTime,
                 startZoneOffset = zoneOffset,
@@ -183,7 +184,7 @@ class HealthConnectManager(private val context: Context) {
                 samples = listOf(
                     SpeedRecord.Sample(
                         time = safeEnd,
-                        speed = Velocity.kilometersPerHour(state.speedKmh)
+                        speed = Velocity.kilometersPerHour(effectiveSpeedKmh)
                     )
                 ),
                 metadata = metadata

@@ -80,6 +80,7 @@ fun TopHeaderBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (showDeviceStatus) {
             // Left glassmorphic treadmill status pill
             Row(
                 modifier = Modifier
@@ -117,7 +118,7 @@ fun TopHeaderBar(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (state.treadmillConnected) LoKeeColors.Mint else LoKeeColors.Amber)
+                                    .background(linkHealthColor(state.connectionStatus.treadmill.health))
                             )
                             Text(
                                 text = if (state.treadmillConnected) "Подключена" else state.protocolLabel,
@@ -149,10 +150,13 @@ fun TopHeaderBar(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (state.treadmillConnected) LoKeeColors.Mint else LoKeeColors.Amber)
+                                .background(linkHealthColor(state.connectionStatus.treadmill.health))
                         )
                     }
                 }
+            }
+            } else {
+                Spacer(Modifier.width(1.dp))
             }
 
             Spacer(Modifier.width(10.dp))

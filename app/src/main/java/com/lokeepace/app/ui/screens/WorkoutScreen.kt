@@ -543,7 +543,7 @@ private fun LiveWorkoutHudCard(
                     colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)
                 ) { Text("−0.5 км/ч", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold) }
                 Button(
-                    onClick = { onChangeSpeed((state.speedKmh + 0.5).coerceAtMost(14.0)) },
+                    onClick = { onChangeSpeed((state.speedKmh + 0.5).coerceAtMost(state.speedMode.maxKmh)) },
                     modifier = Modifier.weight(1f).height(44.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)

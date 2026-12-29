@@ -1,3 +1,28 @@
+## 0.2.2 (2007-2912) — versionCode 7
+### Блок 1 — Критичные исправления и возвращённые функции
+- Исправлен сброс скорости в `1.0 км/ч` при нажатии `+`/`−` на обоих пультах (`TOP_THIRD_DOCK` и `FULLSCREEN_HUD`): `MainActivity.onChangeSpeed` переведён на `WorkoutForegroundService.adjustTargetSpeed(delta)`.
+- В `LiveWorkoutHudCard` лимит скорости привязан к `state.speedMode.maxKmh`.
+- `WorkoutForegroundService.setTargetSpeed` отправляет BLE-команду только в фазе `RUNNING`; `TreadmillBleController.sendTargetSpeed` блокируется при `safetyKeyTripped`.
+- Передача реального `EXTRA_TARGET_MIN` из `GoalWorkoutSheet`, `WalkingPresetsSheet`, `CustomIntervalSheet` и `PlansScreen`.
+- Восстановлен `CustomIntervalSheet` (с сохранением/удалением пресетов в `LocalWorkoutDb`) и подключён к кнопке «Своя».
+- Возвращены в `SettingsDialog` тумблеры «Запись в Health Connect», «BLE Packet Logger (.jsonl.gz)», выбор `Панель 1–6 / Бег 1–14` и диплинк уведомлений Fluid Cloud.
+- В `BleConnectionDialog` добавлены кнопки отключения дорожки и часов; в `CrashLogsDialog` — асинхронное чтение и бейдж «Свежий».
+- В `HealthConnectManager` классификация тренировки и `SpeedRecord` используют `avgSpeedKmh` вместо конечной скорости заминки.
+- В `TreadmillBleController` добавлены скан-фильтры `0xFFE0`/`0xAE00`, сброс `gattOpInFlight` при обрыве, и исправлен bounds check Expended Energy (`offset + 5`).
+
+### Блок 2 — Честные данные и интерактив
+- `StatsScreen`: реальная недельная статистика `LocalWorkoutDb.getCurrentWeekPoints()`, интерактивный выбор дня тапом, реальный `dailyKcalGoal` в кольцах и графике, убран хардкод `2433` в `NutritionCard`.
+- `PlansScreen`: возвращён запуск программ `onStartBlocks`, убран фейковый прогресс `12/28`.
+- `ChallengesScreen`: рабочая фильтрация по сегментам (`Все вызовы` / `Пройденные` / `Командные`).
+- `TopHeaderBar`: подключены `showDeviceStatus` и `linkHealthColor`; обновлён KDoc в `CrashLogger.kt`.
+
+### Блок 3 — Исправленные адаптивные иконки и `MotionLogos.kt`
+- Все 3 адаптивные иконки переработаны строго внутри safe zone `66dp` с нативными `<aapt:attr>` градиентами и `strokeLineJoin="round"`:
+  - `TRACK_PULSE`: опущена на `+3dp` для оптического центрирования, добавлена мятная точка пика.
+  - `KINETIC_TRACK`: строго концентрические овалы (`3.3dp` равный зазор), настоящий **разомкнутый `<path>`** (без тёмной заплатки — идеально для `<monochrome>` API 33+), шевроны повёрнуты на `-38°` с чистым воздухом над внутренним овалом.
+  - `RUNNER_PULSE`: передняя стопа приподнята над дугой полотна.
+- Геометрия `LoKeeIconMark` в `MotionLogos.kt` синхронизирована с реальными launcher-иконками.
+
 # История изменений LoKeePace
 
 ## v0.2.1 LoKeePace (1432-2912)

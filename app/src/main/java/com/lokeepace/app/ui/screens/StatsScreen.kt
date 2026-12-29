@@ -62,6 +62,7 @@ fun StatsScreen(
     state: WorkoutState,
     activeIconStyle: AppIconStyle,
     todayTotals: WeeklyDayPoint = WeeklyDayPoint("Сегодня", 0, 0, 0.0, 0),
+    weekPoints: List<WeeklyDayPoint> = emptyList(),
     dailyKcalGoal: Int = 500,
     onOpenBleSheet: () -> Unit,
     onOpenSettings: () -> Unit
@@ -82,6 +83,7 @@ fun StatsScreen(
                 state = state,
                 activeIconStyle = activeIconStyle,
                 showLargeBrand = false,
+                showDeviceStatus = false,
                 onOpenBleSheet = onOpenBleSheet,
                 onOpenSettings = onOpenSettings
             )
@@ -101,7 +103,8 @@ fun StatsScreen(
             ActivityRingsCard(
                 kcal = todayKcal,
                 steps = todaySteps,
-                minutes = todayMin
+                minutes = todayMin,
+                dailyKcalGoal = dailyKcalGoal
             )
         }
 
@@ -109,6 +112,8 @@ fun StatsScreen(
             WeeklyBarChartCard(
                 selectedMode = chartMode,
                 onSelectMode = { chartMode = it },
+                weekPoints = weekPoints,
+                dailyKcalGoal = dailyKcalGoal,
                 todayKcal = todayKcal,
                 todaySteps = todaySteps,
                 todayMin = todayMin
@@ -125,10 +130,11 @@ fun StatsScreen(
 private fun ActivityRingsCard(
     kcal: Int,
     steps: Int,
-    minutes: Int
+    minutes: Int,
+    dailyKcalGoal: Int = 500
 ) {
     val shape = RoundedCornerShape(26.dp)
-    val kcalFrac = (kcal / 500f).coerceIn(0.08f, 1f)
+    val kcalFrac = (kcal / dailyKcalGoal.coerceAtLeast(1).toFloat()).coerceIn(0.08f, 1f)
     val stepsFrac = (steps / 8000f).coerceIn(0.08f, 1f)
     val minFrac = (minutes / 30f).coerceIn(0.08f, 1f)
 
@@ -260,27 +266,46 @@ private fun RingMetricRow(
 private fun WeeklyBarChartCard(
     selectedMode: Int,
     onSelectMode: (Int) -> Unit,
+    weekPoints: List<WeeklyDayPoint>,
+    dailyKcalGoal: Int,
     todayKcal: Int,
     todaySteps: Int,
     todayMin: Int
 ) {
     val shape = RoundedCornerShape(26.dp)
     val tabs = listOf("Ккал", "Шаги", "Мин")
-    val days = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
-    val fractions = when (selectedMode) {
-        0 -> listOf(0.55f, 0.70f, 0.82f, 0.50f, 0.44f, 0.36f, 0.72f)
-        1 -> listOf(0.62f, 0.78f, 0.90f, 0.58f, 0.48f, 0.42f, 0.75f)
-        else -> listOf(0.50f, 0.65f, 0.85f, 0.52f, 0.47f, 0.38f, 0.68f)
+    val defaultDays = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+    val effectiveWeek = if (weekPoints.size == 7) weekPoints else defaultDays.mapIndexed { idx, lbl ->
+        if (idx == 6) WeeklyDayPoint(lbl, todayKcal, todaySteps, 0.0, todayMin)
+        else WeeklyDayPoint(lbl, 0, 0, 0.0, 0)
     }
+    val days = effectiveWeek.map { it.label }
+    val todayIdx = (java.time.LocalDate.now().dayOfWeek.value - 1).coerceIn(0, 6)
+    var selectedDayIndex by remember { mutableIntStateOf(todayIdx) }
+    val goalVal = when (selectedMode) {
+        0 -> dailyKcalGoal.coerceAtLeast(1)
+        1 -> 8000
+        else -> 30
+    }
+    val rawValues = effectiveWeek.map { p ->
+        when (selectedMode) {
+            0 -> p.kcal
+            1 -> p.steps
+            else -> p.minutes
+        }
+    }
+    val maxVal = maxOf(goalVal, rawValues.maxOrNull() ?: 1).toFloat()
+    val fractions = rawValues.map { v -> (v / maxVal).coerceIn(0f, 1f) }
     val activeColor = when (selectedMode) {
         0 -> LoKeeColors.CoralBar
         1 -> LoKeeColors.MintEmerald
         else -> LoKeeColors.SkyRing
     }
+    val selValue = rawValues.getOrElse(selectedDayIndex) { 0 }
     val tooltipText = when (selectedMode) {
-        0 -> "$todayKcal ккал"
-        1 -> "%,d ш".format(todaySteps).replace(',', ' ')
-        else -> "$todayMin мин"
+        0 -> "$selValue ккал"
+        1 -> "%,d ш".format(selValue).replace(',', ' ')
+        else -> "$selValue мин"
     }
 
     Column(
@@ -366,7 +391,7 @@ private fun WeeklyBarChartCard(
             }
 
             Text(
-                text = if (selectedMode == 0) "500" else if (selectedMode == 1) "8k" else "30",
+                text = if (selectedMode == 0) "$dailyKcalGoal" else if (selectedMode == 1) "8k" else "30",
                 color = LoKeeColors.TextSecondary,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.TopStart).padding(top = 12.dp)
@@ -374,7 +399,7 @@ private fun WeeklyBarChartCard(
 
             // Floating tooltip centered above Пт (index 4 of 7)
             val slotW = maxWidth / 7
-            val tipOffsetX = (slotW * 4 - 20.dp).coerceAtLeast(0.dp)
+            val tipOffsetX = (slotW * selectedDayIndex - 16.dp).coerceAtLeast(0.dp)
             Box(
                 modifier = Modifier
                     .offset(x = tipOffsetX, y = 24.dp)
@@ -388,9 +413,22 @@ private fun WeeklyBarChartCard(
         }
 
         Row(modifier = Modifier.fillMaxWidth()) {
-            days.forEach { day ->
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(day, color = LoKeeColors.TextSecondary, fontSize = 11.5.sp)
+            days.forEachIndexed { idx, day ->
+                val isSel = idx == selectedDayIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { selectedDayIndex = idx }
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        day,
+                        color = if (isSel) LoKeeColors.Mint else LoKeeColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal
+                    )
                 }
             }
         }
@@ -401,7 +439,7 @@ private fun WeeklyBarChartCard(
 private fun NutritionCard(burnedKcal: Int) {
     val shape = RoundedCornerShape(22.dp)
     val squircle = RoundedCornerShape(13.dp)
-    val remaining = (2433 + burnedKcal)
+    val remaining = burnedKcal
 
     Row(
         modifier = Modifier

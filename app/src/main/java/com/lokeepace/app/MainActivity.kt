@@ -29,9 +29,11 @@ import com.lokeepace.app.data.HomeContentCatalog
 import com.lokeepace.app.model.RemoteUiMode
 import com.lokeepace.app.model.TreadmillSpeedMode
 import com.lokeepace.app.model.WorkoutGoal
+import com.lokeepace.app.ui.screens.CustomIntervalSheet
 import com.lokeepace.app.ui.screens.GoalWorkoutSheet
 import com.lokeepace.app.ui.screens.TipsFaqSheet
 import com.lokeepace.app.ui.screens.WalkingPresetsSheet
+import com.lokeepace.app.model.GoalType
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -91,8 +93,14 @@ class MainActivity : ComponentActivity() {
     var showGoalSheet by remember { mutableStateOf(false) }
     var showWalkingSheet by remember { mutableStateOf(false) }
     var showFaqSheet by remember { mutableStateOf(false) }
+    var showCustomIntervalSheet by remember { mutableStateOf(false) }
+    var healthWriteEnabled by remember { mutableStateOf(prefs.isHealthConnectWriteEnabled()) }
+    var blePacketLoggerEnabled by remember { mutableStateOf(prefs.isBlePacketLoggerEnabled()) }
+    var speedMode by remember { mutableStateOf(prefs.getTreadmillSpeedMode()) }
     val db = remember { WorkoutForegroundService.ensureDb(this@MainActivity) }
     val todayTotals = remember(workoutState.phase) { db.getTodayTotals() }
+    val weekPoints = remember(workoutState.phase) { db.getCurrentWeekPoints() }
+    val savedPresets = remember(showCustomIntervalSheet) { db.getCustomPresets() }
     val lubeHours = remember(workoutState.phase, showFaqSheet) { db.getRealHoursSince(prefs.getLubricationResetEpochMs()) }
                 var iconStyle by remember { mutableStateOf(prefs.getIconStyle()) }
                 var splashStyle by remember { mutableStateOf(prefs.getSplashStyle()) }
@@ -139,7 +147,7 @@ class MainActivity : ComponentActivity() {
                     healthAuthorized = healthManager.hasAllPermissions()
                 }
 
-                val startWorkoutSafe: (Boolean) -> Unit = { demo ->
+                val startWorkoutWithTarget: (Boolean, Int) -> Unit = { demo, targetMin ->
                     val hasActivityPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
                         ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
                     val hasBtPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
@@ -161,7 +169,7 @@ class MainActivity : ComponentActivity() {
                         val intent = Intent(this@MainActivity, WorkoutForegroundService::class.java).apply {
                             action = WorkoutForegroundService.ACTION_START
                             putExtra(WorkoutForegroundService.EXTRA_DEMO, demo)
-                            putExtra(WorkoutForegroundService.EXTRA_TARGET_MIN, 30)
+                            putExtra(WorkoutForegroundService.EXTRA_TARGET_MIN, targetMin.coerceAtLeast(1))
                         }
                         runCatching {
                             startForegroundService(intent)
@@ -176,6 +184,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val startWorkoutSafe: (Boolean) -> Unit = { demo -> startWorkoutWithTarget(demo, 30) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -212,6 +221,7 @@ class MainActivity : ComponentActivity() {
                                     WorkoutForegroundService.setSpeedMode(this@MainActivity, next)
                                 },
                                 onOpenGoalSheet = { showGoalSheet = true },
+                                onOpenCustomInterval = { showCustomIntervalSheet = true },
                                 onOpenWalkingPresets = { showWalkingSheet = true },
                                 onOpenTipsFaq = { showFaqSheet = true },
                                 onOpenBleSheet = {
@@ -236,11 +246,18 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 },
-                                onChangeSpeed = { ble.sendTargetSpeed(it) }
+                                onChangeSpeed = { delta -> WorkoutForegroundService.adjustTargetSpeed(this@MainActivity, delta) }
                             )
                             AppTab.PLANS -> PlansScreen(
                                 state = workoutState,
                                 activeIconStyle = iconStyle,
+                                onStartBlocks = { title, blocks ->
+                                    WorkoutForegroundService.prepareGoal(null)
+                                    WorkoutForegroundService.prepareIntervals(blocks)
+                                    val mins = (blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
+                                    selectedTab = AppTab.WORKOUT
+                                    startWorkoutWithTarget(!workoutState.treadmillConnected, mins)
+                                },
                                 onOpenBleSheet = {
                                     showBleDialog = true
                                     ble.startScan()
@@ -260,6 +277,7 @@ class MainActivity : ComponentActivity() {
                                 state = workoutState,
                                 activeIconStyle = iconStyle,
                                 todayTotals = todayTotals,
+                                weekPoints = weekPoints,
                                 dailyKcalGoal = prefs.getDailyKcalGoal(),
                                 onOpenBleSheet = {
                                     showBleDialog = true
@@ -289,7 +307,8 @@ class MainActivity : ComponentActivity() {
                 WorkoutForegroundService.prepareIntervals(emptyList())
                 WorkoutForegroundService.prepareGoal(WorkoutGoal(type, target, slowdown))
                 showGoalSheet = false
-                startWorkoutSafe(demo)
+                val mins = if (type == GoalType.TIME_MIN) target.toInt().coerceAtLeast(1) else 30
+                startWorkoutWithTarget(demo, mins)
             },
             onDismiss = { showGoalSheet = false }
         )
@@ -302,7 +321,8 @@ class MainActivity : ComponentActivity() {
                 WorkoutForegroundService.prepareGoal(null)
                 WorkoutForegroundService.prepareIntervals(preset.blocks)
                 showWalkingSheet = false
-                startWorkoutSafe(!workoutState.treadmillConnected)
+                val mins = (preset.blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
+                startWorkoutWithTarget(!workoutState.treadmillConnected, mins)
             },
             onDismiss = { showWalkingSheet = false }
         )
@@ -340,6 +360,8 @@ class MainActivity : ComponentActivity() {
                             onConnectHr = { dev ->
                                 ble.connectHr(dev.address)
                             },
+                            onDisconnectTreadmill = { ble.disconnectTreadmill() },
+                            onDisconnectHr = { ble.disconnectHr() },
                             onDismiss = {
                                 ble.stopScan()
                                 showBleDialog = false
@@ -354,6 +376,22 @@ class MainActivity : ComponentActivity() {
                             splashEnabled = splashEnabled,
                             navStyle = navStyle,
                             healthAuthorized = healthAuthorized,
+                            healthWriteEnabled = healthWriteEnabled,
+                            blePacketLoggerEnabled = blePacketLoggerEnabled,
+                            speedMode = speedMode,
+                            onToggleHealthWrite = { en ->
+                                healthWriteEnabled = en
+                                prefs.setHealthConnectWriteEnabled(en)
+                            },
+                            onToggleBlePacketLogger = { en ->
+                                blePacketLoggerEnabled = en
+                                prefs.setBlePacketLoggerEnabled(en)
+                            },
+                            onSelectSpeedMode = { m ->
+                                speedMode = m
+                                prefs.setTreadmillSpeedMode(m)
+                                WorkoutForegroundService.setSpeedMode(this@MainActivity, m)
+                            },
                             onSelectIcon = { style ->
                                 iconStyle = style
                                 prefs.setIconStyle(style)
@@ -392,6 +430,23 @@ class MainActivity : ComponentActivity() {
                                 startWorkoutSafe(true)
                             },
                             onDismiss = { showSettingsDialog = false }
+                        )
+                    }
+
+                    if (showCustomIntervalSheet) {
+                        CustomIntervalSheet(
+                            speedMode = speedMode,
+                            savedPresets = savedPresets,
+                            onSaveAndStart = { preset, demo ->
+                                db.saveCustomPreset(preset)
+                                WorkoutForegroundService.prepareGoal(null)
+                                WorkoutForegroundService.prepareIntervals(preset.blocks)
+                                val mins = (preset.blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
+                                showCustomIntervalSheet = false
+                                startWorkoutWithTarget(demo, mins)
+                            },
+                            onDeletePreset = { id -> db.deleteCustomPreset(id) },
+                            onDismiss = { showCustomIntervalSheet = false }
                         )
                     }
 

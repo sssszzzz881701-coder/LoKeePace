@@ -132,7 +132,7 @@ class WorkoutForegroundService : Service() {
                     speedKmh = if (it.demoMode && it.phase == WorkoutPhase.RUNNING) clamped else it.speedKmh
                 )
             }
-            if (!st.demoMode && st.treadmillConnected) {
+            if (!st.demoMode && st.treadmillConnected && st.phase == WorkoutPhase.RUNNING) {
                 ensureBle(context).sendTargetSpeed(clamped)
             }
         }

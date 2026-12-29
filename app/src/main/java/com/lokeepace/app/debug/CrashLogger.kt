@@ -188,7 +188,7 @@ object CrashLogger {
 
     /**
      * One-tap export into public Download/LoKeePace/ folder via MediaStore.Downloads.
-     * Filename format: DD.MM_HH-MM_v0.2.0_<type>.log (or .jsonl.gz)
+     * Filename format: DD.MM_HH-MM_v0.2.2_<type>.log (or .jsonl.gz)
      */
     fun exportToDownloads(context: Context, file: File): Result<String> = runCatching {
         val typeTag = when {

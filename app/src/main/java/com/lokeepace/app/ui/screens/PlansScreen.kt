@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lokeepace.app.model.AppIconStyle
+import com.lokeepace.app.model.IntervalBlock
 import com.lokeepace.app.model.WorkoutState
 import com.lokeepace.app.ui.components.TopHeaderBar
 import com.lokeepace.app.ui.theme.LoKeeColors
@@ -72,6 +73,7 @@ private data class TrainingPlan(
 fun PlansScreen(
     state: WorkoutState,
     activeIconStyle: AppIconStyle,
+    onStartBlocks: (String, List<IntervalBlock>) -> Unit = { _, _ -> },
     onOpenBleSheet: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -81,7 +83,7 @@ fun PlansScreen(
 
     val allPlans = remember {
         listOf(
-            TrainingPlan("walk_loss", "Прогулка для похудения", "28 дней", "Новичок", Icons.Rounded.DirectionsWalk, Color(0xFF28EAAC), active = true, completedDays = 12, totalDays = 28),
+            TrainingPlan("walk_loss", "Прогулка для похудения", "28 дней", "Новичок", Icons.Rounded.DirectionsWalk, Color(0xFF28EAAC), active = false, completedDays = 0, totalDays = 28),
             TrainingPlan("beginner", "Старт для новичков", "20 дней", "Новичок", Icons.Rounded.Bolt, Color(0xFF5ABCFB), totalDays = 20),
             TrainingPlan("run_loss", "Бег для похудения", "24 дня", "Средний", Icons.Rounded.LocalFireDepartment, Color(0xFFFCA049), totalDays = 24),
             TrainingPlan("hill_walk", "Ходьба в гору", "24 дня", "Новичок", Icons.Rounded.Terrain, Color(0xFFA46BFA), totalDays = 24),
@@ -105,6 +107,7 @@ fun PlansScreen(
                 activeIconStyle = activeIconStyle,
                 showLargeBrand = false,
                 showChevron = true,
+                showDeviceStatus = false,
                 onOpenBleSheet = onOpenBleSheet,
                 onOpenSettings = onOpenSettings
             )
@@ -156,7 +159,15 @@ fun PlansScreen(
             PlanCard(
                 plan = plan,
                 onClick = {
-                    Toast.makeText(context, "План «${plan.title}» — скоро подключим расписание", Toast.LENGTH_SHORT).show()
+                    val blocks = when (plan.id) {
+                        "walk_loss" -> listOf(IntervalBlock("Разминка", 180, 3.0), IntervalBlock("Бодрая ходьба", 600, 4.8), IntervalBlock("Заминка", 180, 2.5))
+                        "beginner" -> listOf(IntervalBlock("Разогрев", 180, 3.0), IntervalBlock("Лёгкий шаг", 480, 4.2), IntervalBlock("Заминка", 120, 2.5))
+                        "run_loss" -> listOf(IntervalBlock("Разминка", 180, 3.5), IntervalBlock("Жиросжигание", 600, 5.5), IntervalBlock("Заминка", 180, 3.0))
+                        "hill_walk" -> listOf(IntervalBlock("Ровный шаг", 240, 3.5), IntervalBlock("Силовой темп", 480, 5.2), IntervalBlock("Заминка", 180, 2.5))
+                        "plan_5k" -> listOf(IntervalBlock("Разминка", 240, 4.0), IntervalBlock("Темповый бег", 900, 7.0), IntervalBlock("Заминка", 180, 3.5))
+                        else -> listOf(IntervalBlock("Разминка", 300, 4.5), IntervalBlock("Длительный темп", 1200, 8.0), IntervalBlock("Заминка", 240, 3.5))
+                    }
+                    onStartBlocks(plan.title, blocks)
                 }
             )
         }

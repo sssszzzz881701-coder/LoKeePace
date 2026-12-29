@@ -82,45 +82,68 @@ fun LoKeeIconMark(
                     path2.rewind()
                     when (style) {
                         AppIconStyle.TRACK_PULSE -> {
-                            drawRoundRect(
-                                brush = grad,
-                                topLeft = Offset(w * 0.14f, h * 0.24f),
-                                size = Size(w * 0.72f, h * 0.52f),
-                                cornerRadius = CornerRadius(h * 0.26f, h * 0.26f),
-                                style = stroke
-                            )
-                            path.moveTo(w * 0.22f, h * 0.52f)
-                            path.lineTo(w * 0.37f, h * 0.52f)
-                            path.lineTo(w * 0.44f, h * (0.52f - 0.19f * pulse))
-                            path.lineTo(w * 0.53f, h * (0.52f + 0.15f * pulse))
-                            path.lineTo(w * 0.61f, h * (0.52f - 0.08f * pulse))
-                            path.lineTo(w * 0.78f, h * 0.52f)
-                            drawPath(path, brush = grad, style = stroke)
+                            // Synced with ic_fg_track_pulse.xml (centered, ECG peak + mint dot)
+                            val sc = w / 108f
+                            path.moveTo(39f * sc, 47f * sc)
+                            path.cubicTo(26.5f * sc, 47f * sc, 26.5f * sc, 67f * sc, 39f * sc, 67f * sc)
+                            path.lineTo(69f * sc, 67f * sc)
+                            path.cubicTo(81.5f * sc, 67f * sc, 81.5f * sc, 47f * sc, 69f * sc, 47f * sc)
+                            path.lineTo(62f * sc, 47f * sc)
+                            path.lineTo(57.5f * sc, (54f + 5f * pulse) * sc)
+                            path.lineTo(51.5f * sc, (47f - 12.5f * pulse) * sc)
+                            path.lineTo(45.5f * sc, 47f * sc)
+                            path.close()
+                            drawPath(path, brush = grad, style = Stroke(width = 5.4f * sc, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawCircle(color = LoKeeColors.MintBright, radius = 3.0f * sc * pulse.coerceIn(0.85f, 1.15f), center = Offset(51.5f * sc, (47f - 12.5f * pulse) * sc))
                         }
                         AppIconStyle.KINETIC_TRACK -> {
-                            path.moveTo(w * 0.16f, h * 0.64f)
-                            path.quadraticTo(w * 0.44f, h * 0.18f, w * 0.80f, h * 0.36f)
-                            drawPath(path, brush = grad, style = stroke)
-                            path2.moveTo(w * 0.22f, h * 0.78f)
-                            path2.quadraticTo(w * 0.50f, h * 0.34f, w * 0.84f, h * 0.52f)
-                            drawPath(path2, brush = grad, style = stroke)
-                            drawCircle(color = LoKeeColors.Mint, radius = w * 0.06f * pulse, center = Offset(w * 0.80f, h * 0.36f))
+                            // Synced with ic_fg_kinetic_track.xml (concentric rotated -38 deg open track + chevrons)
+                            val sc = w / 108f
+                            drawContext.canvas.save()
+                            drawContext.canvas.translate(54f * sc, 54f * sc)
+                            drawContext.canvas.rotate(-38f)
+                            drawContext.canvas.translate(-54f * sc, -54f * sc)
+                            path.moveTo(65f * sc, 38f * sc)
+                            path.cubicTo(85f * sc, 38f * sc, 85f * sc, 70f * sc, 65f * sc, 70f * sc)
+                            path.lineTo(43f * sc, 70f * sc)
+                            path.cubicTo(23f * sc, 70f * sc, 23f * sc, 38f * sc, 43f * sc, 38f * sc)
+                            drawPath(path, color = LoKeeColors.Mint, style = Stroke(width = 4.6f * sc, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            path2.moveTo(43f * sc, 45.5f * sc)
+                            path2.lineTo(65f * sc, 45.5f * sc)
+                            path2.cubicTo(76f * sc, 45.5f * sc, 76f * sc, 62.5f * sc, 65f * sc, 62.5f * sc)
+                            path2.lineTo(43f * sc, 62.5f * sc)
+                            path2.cubicTo(32f * sc, 62.5f * sc, 32f * sc, 45.5f * sc, 43f * sc, 45.5f * sc)
+                            path2.close()
+                            drawPath(path2, color = LoKeeColors.Cyan, style = Stroke(width = 3.8f * sc, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            val chPath = Path()
+                            listOf(46.2f, 52.6f, 59.0f).forEach { cx ->
+                                chPath.moveTo(cx * sc, 35.5f * sc)
+                                chPath.lineTo((cx + 2.8f) * sc, 38.0f * sc)
+                                chPath.lineTo(cx * sc, 40.5f * sc)
+                            }
+                            drawPath(chPath, color = LoKeeColors.MintBright, style = Stroke(width = 2.6f * sc, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawContext.canvas.restore()
                         }
                         AppIconStyle.RUNNER_PULSE -> {
-                            drawCircle(color = LoKeeColors.Cyan, radius = w * 0.085f, center = Offset(w * 0.60f, h * 0.24f))
-                            path.moveTo(w * 0.42f, h * 0.44f)
-                            path.lineTo(w * 0.56f, h * 0.38f)
-                            path.lineTo(w * 0.72f, h * 0.45f)
-                            path.moveTo(w * 0.55f, h * 0.39f)
-                            path.lineTo(w * 0.48f, h * 0.58f)
-                            path.lineTo(w * 0.34f, h * 0.72f)
-                            path.moveTo(w * 0.49f, h * 0.56f)
-                            path.lineTo(w * 0.66f, h * 0.66f)
-                            path.lineTo(w * 0.74f, h * 0.76f)
-                            drawPath(path, brush = grad, style = stroke)
-                            path2.moveTo(w * 0.16f, h * 0.82f)
-                            path2.quadraticTo(w * 0.50f, h * (0.72f - 0.04f * pulse), w * 0.84f, h * 0.82f)
-                            drawPath(path2, brush = grad, style = stroke)
+                            // Synced with ic_fg_runner_pulse.xml (floating runner + coral heart dot)
+                            val sc = w / 108f
+                            path2.moveTo(32f * sc, 75f * sc)
+                            path2.quadraticTo(54f * sc, (70.5f - 1.5f * (pulse - 1f)) * sc, 76f * sc, 75f * sc)
+                            drawPath(path2, color = LoKeeColors.Mint, style = Stroke(width = 3.0f * sc, cap = StrokeCap.Round))
+                            drawCircle(color = LoKeeColors.MintBright, radius = 5.2f * sc, center = Offset(60.5f * sc, 34.5f * sc))
+                            path.moveTo(41f * sc, 49f * sc)
+                            path.quadraticTo(50.5f * sc, 41.5f * sc, 58f * sc, 47f * sc)
+                            path.lineTo(52.5f * sc, 56.5f * sc)
+                            path.lineTo(64.5f * sc, 61f * sc)
+                            path.lineTo(62f * sc, 67f * sc)
+                            path.moveTo(53f * sc, 56.5f * sc)
+                            path.lineTo(44f * sc, 63f * sc)
+                            path.lineTo(36f * sc, 65f * sc)
+                            path.moveTo(58f * sc, 47.5f * sc)
+                            path.lineTo(67f * sc, 50.5f * sc)
+                            path.lineTo(72f * sc, 44.5f * sc)
+                            drawPath(path, brush = grad, style = Stroke(width = 4.8f * sc, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawCircle(color = Color(0xFFFF6B4A), radius = 3.2f * sc * pulse.coerceIn(0.88f, 1.14f), center = Offset(55.5f * sc, 47f * sc))
                         }
                     }
                 }

@@ -51,6 +51,27 @@ import com.lokeepace.app.model.NavCapsuleStyle
 import com.lokeepace.app.ui.components.LoKeeIconMark
 import com.lokeepace.app.ui.theme.LoKeeColors
 import java.io.File
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.lokeepace.app.model.CustomWorkoutPreset
+import com.lokeepace.app.model.IntervalBlock
+import com.lokeepace.app.model.TreadmillSpeedMode
+import com.lokeepace.app.ui.theme.luminousBorder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @Composable
 fun BleConnectionDialog(
@@ -62,6 +83,8 @@ fun BleConnectionDialog(
     onStartScan: () -> Unit,
     onConnectTreadmill: (BleDeviceInfo) -> Unit,
     onConnectHr: (BleDeviceInfo) -> Unit,
+    onDisconnectTreadmill: () -> Unit = {},
+    onDisconnectHr: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -117,6 +140,17 @@ fun BleConnectionDialog(
                     }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(onClick = onDisconnectTreadmill, modifier = Modifier.weight(1f)) {
+                        Text("Откл. дорожку", color = LoKeeColors.Rose, fontSize = 11.5.sp, maxLines = 1)
+                    }
+                    TextButton(onClick = onDisconnectHr, modifier = Modifier.weight(1f)) {
+                        Text("Откл. часы", color = LoKeeColors.Amber, fontSize = 11.5.sp, maxLines = 1)
+                    }
+                }
                 if (rawLog.isNotEmpty()) {
                     Text("Диагностический BLE-лог:", color = LoKeeColors.TextSecondary, fontSize = 11.sp)
                     Text(
@@ -148,6 +182,12 @@ fun SettingsDialog(
     splashEnabled: Boolean,
     navStyle: NavCapsuleStyle,
     healthAuthorized: Boolean,
+    healthWriteEnabled: Boolean = false,
+    blePacketLoggerEnabled: Boolean = false,
+    speedMode: TreadmillSpeedMode = TreadmillSpeedMode.PANEL_1_6,
+    onToggleHealthWrite: (Boolean) -> Unit = {},
+    onToggleBlePacketLogger: (Boolean) -> Unit = {},
+    onSelectSpeedMode: (TreadmillSpeedMode) -> Unit = {},
     onSelectIcon: (AppIconStyle) -> Unit,
     onSelectSplash: (AppIconStyle) -> Unit,
     onToggleSplash: (Boolean) -> Unit,
@@ -244,6 +284,66 @@ fun SettingsDialog(
 
                 item(key = "actions_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val ctx = LocalContext.current
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Запись в Health Connect", color = LoKeeColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = healthWriteEnabled, onCheckedChange = onToggleHealthWrite)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("BLE Packet Logger (.jsonl.gz)", color = LoKeeColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            Switch(checked = blePacketLoggerEnabled, onCheckedChange = onToggleBlePacketLogger)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(TreadmillSpeedMode.PANEL_1_6, TreadmillSpeedMode.RUNNING_1_14).forEach { m ->
+                                val active = m == speedMode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (active) LoKeeColors.MintSoft else LoKeeColors.SurfaceElevated)
+                                        .border(1.dp, if (active) LoKeeColors.Mint else Color.Transparent, RoundedCornerShape(12.dp))
+                                        .clickable { onSelectSpeedMode(m) }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (m == TreadmillSpeedMode.PANEL_1_6) "Панель 1–6" else "Бег 1–14",
+                                        color = if (active) LoKeeColors.Mint else LoKeeColors.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                val promoIntent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                runCatching { ctx.startActivity(promoIntent) }
+                                    .onFailure { runCatching { ctx.startActivity(fallback) } }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LoKeeColors.SurfaceElevated,
+                                contentColor = LoKeeColors.Sky
+                            )
+                        ) {
+                            Text("Уведомления Fluid Cloud", fontWeight = FontWeight.Bold)
+                        }
                         Button(
                             onClick = onRequestHealthPermissions,
                             modifier = Modifier.fillMaxWidth(),
@@ -291,8 +391,18 @@ fun SettingsDialog(
 fun CrashLogsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var logs by remember { mutableStateOf(CrashLogger.listLogs()) }
-    var selectedFile by remember { mutableStateOf<File?>(logs.firstOrNull()) }
+    var logs by remember { mutableStateOf<List<File>>(emptyList()) }
+    var selectedFile by remember { mutableStateOf<File?>(null) }
+    var previewText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) { CrashLogger.listLogs() }
+        logs = loaded
+        selectedFile = loaded.firstOrNull()
+    }
+    LaunchedEffect(selectedFile) {
+        val f = selectedFile
+        previewText = if (f != null) withContext(Dispatchers.IO) { CrashLogger.readLog(f).take(1200) } else ""
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -336,27 +446,45 @@ fun CrashLogsDialog(onDismiss: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().heightIn(max = 110.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(logs, key = { it.name }) { file ->
+                        itemsIndexed(logs, key = { _, f -> f.name }) { idx, file ->
                             val isSel = file == selectedFile
-                            Text(
-                                text = file.name,
-                                color = if (isSel) LoKeeColors.Mint else LoKeeColors.TextPrimary,
-                                fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (isSel) LoKeeColors.MintSoft else LoKeeColors.SurfaceElevated)
                                     .clickable { selectedFile = file }
-                                    .padding(8.dp)
-                            )
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = file.name,
+                                    color = if (isSel) LoKeeColors.Mint else LoKeeColors.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1
+                                )
+                                if (idx == 0) {
+                                    Text(
+                                        text = "Свежий",
+                                        color = LoKeeColors.MintInk,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(LoKeeColors.Mint)
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
                     selectedFile?.let { file ->
-                        val preview = remember(file) { CrashLogger.readLog(file).take(1200) }
                         Text(
-                            text = preview,
+                            text = previewText,
                             color = LoKeeColors.Cyan,
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.Monospace,
@@ -576,4 +704,142 @@ fun TipsFaqSheet(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть", color = LoKeeColors.TextSecondary) } }
     )
+}
+
+
+@Composable
+fun CustomIntervalSheet(
+    speedMode: TreadmillSpeedMode,
+    savedPresets: List<CustomWorkoutPreset> = emptyList(),
+    onSaveAndStart: (CustomWorkoutPreset, Boolean) -> Unit,
+    onDeletePreset: (Long) -> Unit = {},
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf("Мои интервалы") }
+    var repeats by remember { mutableIntStateOf(2) }
+    var blocks by remember {
+        mutableStateOf(
+            listOf(
+                IntervalBlock("Разминка", 120, 3.0.coerceIn(speedMode.minKmh, speedMode.maxKmh)),
+                IntervalBlock("Рабочий отрезок", 180, 5.5.coerceIn(speedMode.minKmh, speedMode.maxKmh)),
+                IntervalBlock("Заминка", 90, 2.5.coerceIn(speedMode.minKmh, speedMode.maxKmh))
+            )
+        )
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val shape = RoundedCornerShape(24.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.82f)
+                .clip(shape)
+                .background(LoKeeColors.SurfaceCard)
+                .luminousBorder(shape)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Своя интервалка", color = LoKeeColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Close, "Закрыть", tint = LoKeeColors.TextSecondary, modifier = Modifier.clickable(onClick = onDismiss))
+            }
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Название") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Повторов: $repeats", color = LoKeeColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("−", color = LoKeeColors.TextPrimary, fontSize = 20.sp, modifier = Modifier.clickable { repeats = (repeats - 1).coerceAtLeast(1) }.padding(horizontal = 6.dp))
+                Text("+", color = LoKeeColors.TextPrimary, fontSize = 20.sp, modifier = Modifier.clickable { repeats = (repeats + 1).coerceAtMost(10) }.padding(horizontal = 6.dp))
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "+ Блок",
+                    color = LoKeeColors.Mint,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable {
+                        blocks = blocks + IntervalBlock("Блок ${blocks.size + 1}", 60, 4.0.coerceIn(speedMode.minKmh, speedMode.maxKmh))
+                    }
+                )
+            }
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(blocks) { idx, b ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LoKeeColors.BgOled)
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(b.title, color = LoKeeColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${b.durationSec} с • ${String.format(Locale.US, "%.1f", b.speedKmh)} км/ч", color = LoKeeColors.TextSecondary, fontSize = 11.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("−км/ч", color = LoKeeColors.Sky, fontSize = 11.sp, modifier = Modifier.clickable {
+                                val next = (b.speedKmh - 0.5).coerceIn(speedMode.minKmh, speedMode.maxKmh)
+                                blocks = blocks.toMutableList().also { it[idx] = b.copy(speedKmh = next) }
+                            })
+                            Text("+км/ч", color = LoKeeColors.Mint, fontSize = 11.sp, modifier = Modifier.clickable {
+                                val next = (b.speedKmh + 0.5).coerceIn(speedMode.minKmh, speedMode.maxKmh)
+                                blocks = blocks.toMutableList().also { it[idx] = b.copy(speedKmh = next) }
+                            })
+                            if (blocks.size > 1) {
+                                Icon(Icons.Rounded.Delete, null, tint = LoKeeColors.Rose, modifier = Modifier.size(18.dp).clickable {
+                                    blocks = blocks.toMutableList().also { it.removeAt(idx) }
+                                })
+                            }
+                        }
+                    }
+                }
+                if (savedPresets.isNotEmpty()) {
+                    item(key = "saved_hdr") {
+                        Text("Сохранённые пресеты", color = LoKeeColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    items(savedPresets, key = { it.id }) { preset ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(LoKeeColors.SurfaceElevated)
+                                .clickable { onSaveAndStart(preset, false) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(preset.name, color = LoKeeColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            Icon(Icons.Rounded.Delete, null, tint = LoKeeColors.Rose, modifier = Modifier.size(16.dp).clickable { onDeletePreset(preset.id) })
+                        }
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val expanded = List(repeats) { blocks }.flatten()
+                        onSaveAndStart(CustomWorkoutPreset(0L, name.ifBlank { "Мои интервалы" }, expanded, repeats), true)
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated, contentColor = LoKeeColors.Amber)
+                ) {
+                    Text("Демо", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        val expanded = List(repeats) { blocks }.flatten()
+                        onSaveAndStart(CustomWorkoutPreset(0L, name.ifBlank { "Мои интервалы" }, expanded, repeats), false)
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.Mint, contentColor = LoKeeColors.MintInk)
+                ) {
+                    Text("Сохранить и старт", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
 }

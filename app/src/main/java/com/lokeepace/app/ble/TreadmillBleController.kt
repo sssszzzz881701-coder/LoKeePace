@@ -270,11 +270,13 @@ class TreadmillBleController(private val context: Context) {
                 scanner.startScan(null, settings, scanCallback)
                 log("Сканирование BLE: все устройства")
             } else {
-                val filters = listOf(
-                    ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.FTMS_SERVICE)).build(),
-                    ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.HR_SERVICE)).build(),
-                    ScanFilter.Builder().setServiceUuid(ParcelUuid(UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb"))).build()
-                )
+                val filters = buildList {
+                    add(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.FTMS_SERVICE)).build())
+                    add(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.HR_SERVICE)).build())
+                    BleUuids.FITSHOW_SERVICES.forEach { uuid ->
+                        add(ScanFilter.Builder().setServiceUuid(ParcelUuid(uuid)).build())
+                    }
+                }
                 scanner.startScan(filters, settings, scanCallback)
                 log("Сканирование BLE: дорожки + пульс (0x180D)")
             }
@@ -328,6 +330,7 @@ class TreadmillBleController(private val context: Context) {
     }
 
     private fun closeTreadmillGattOnly() {
+        gattOpInFlight = false
         keepAliveJob?.cancel()
         keepAliveJob = null
         fitShowWriteChar = null
@@ -364,6 +367,7 @@ class TreadmillBleController(private val context: Context) {
     }
 
     private fun closeHrGattOnly() {
+        gattOpInFlight = false
         runCatching { hrGatt?.disconnect() }
         runCatching { hrGatt?.close() }
         hrGatt = null
@@ -519,6 +523,10 @@ class TreadmillBleController(private val context: Context) {
     }
 
     fun sendTargetSpeed(kmh: Double) {
+        if (_telemetry.value.safetyKeyTripped) {
+            log("SPEED blocked: safety key tripped")
+            return
+        }
         val clamped = kmh.coerceIn(speedMode.minKmh, speedMode.maxKmh)
         val gatt = treadmillGatt ?: return
         val ctrl = ftmsControlChar ?: run {
@@ -666,6 +674,7 @@ class TreadmillBleController(private val context: Context) {
                 log("Подключено к ${_treadmillName.value}, опрос сервисов...")
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                gattOpInFlight = false
                 _treadmillConnected.value = false
                 ftmsControlGranted = false
                 keepAliveJob?.cancel()
@@ -832,7 +841,7 @@ class TreadmillBleController(private val context: Context) {
         if ((flags and 0x0040) != 0 && offset + 1 <= bytes.size) offset += 1
 
         // Expended Energy (bit 7, total kcal uint16)
-        val kcal = if ((flags and 0x0080) != 0 && offset + 2 <= bytes.size) {
+        val kcal = if ((flags and 0x0080) != 0 && offset + 5 <= bytes.size) {
             val v = (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
             offset += 5
             v
@@ -865,6 +874,7 @@ class TreadmillBleController(private val context: Context) {
                 log("Подключены часы/HR: ${_hrDeviceName.value}")
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                gattOpInFlight = false
                 _hrConnected.value = false
                 _heartRateBpm.value = 0
                 log("Пульсометр отключился (status=$status)")
