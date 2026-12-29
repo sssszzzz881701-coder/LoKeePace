@@ -11,8 +11,8 @@ android {
         applicationId = "com.lokeepace.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0 (261229-0555)"
+        versionCode = 2
+        versionName = "0.1.1 (261229-0610)"
     }
 
     buildTypes {
@@ -43,7 +43,7 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.04.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
 
     implementation("androidx.core:core-ktx:1.17.0")
