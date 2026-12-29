@@ -319,9 +319,9 @@ class MainActivity : ComponentActivity() {
             presets = HomeContentCatalog.walkingPresets,
             onSelect = { preset ->
                 WorkoutForegroundService.prepareGoal(null)
-                WorkoutForegroundService.prepareIntervals(preset.flattenedBlocks())
+                WorkoutForegroundService.prepareIntervals(preset.blocks)
                 showWalkingSheet = false
-                val mins = (preset.totalSeconds / 60).coerceAtLeast(1)
+                val mins = (preset.blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
                 startWorkoutWithTarget(!workoutState.treadmillConnected, mins)
             },
             onDismiss = { showWalkingSheet = false }
