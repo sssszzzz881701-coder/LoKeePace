@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Health Connect Permissions -->
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE" />
+    <uses-permission android:name="android.permission.health.WRITE_SPEED" />
+    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
+
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher_track_pulse"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_track_pulse_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.LoKeePace">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.LoKeePace">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity>
+
+        <!-- Switchable Launcher Icon 1: Track & Pulse (Default) -->
+        <activity-alias
+            android:name=".LauncherTrackPulse"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_track_pulse"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_track_pulse_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Switchable Launcher Icon 2: Kinetic Track -->
+        <activity-alias
+            android:name=".LauncherKineticTrack"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_kinetic_track"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_kinetic_track_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Switchable Launcher Icon 3: Runner & Pulse -->
+        <activity-alias
+            android:name=".LauncherRunnerPulse"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_runner_pulse"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_runner_pulse_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <service
+            android:name=".service.WorkoutForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="health|connectedDevice" />
+
+    </application>
+</manifest>
