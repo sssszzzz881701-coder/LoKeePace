@@ -1,1 +1,3 @@
-# LoKeePace ProGuard rules
+-keep class com.lokeepace.app.model.** { *; }
+-keep class com.lokeepace.app.debug.** { *; }
+-dontwarn androidx.health.connect.**

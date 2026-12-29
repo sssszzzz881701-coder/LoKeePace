@@ -2,7 +2,7 @@ name: Build LoKeePace APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, starforge-test-overlay ]
   workflow_dispatch:
 
 jobs:

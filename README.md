@@ -1,2 +1,7 @@
 # LoKeePace
-Android-приложение для беговой дорожки (аналог FitShow) для OnePlus 15 с Live Updates, Fluid Cloud и Health Connect
+
+Современный OLED-клиент для беговой дорожки **RFX T340F** (FTMS + FitShow) для OnePlus 15 (Android 16/17, ColorOS 17):
+- Живая карточка на экране блокировки и пилюля во **Fluid Cloud** (`Notification.ProgressStyle` + LTPO-троттлинг)
+- Одновременный приём трансляции пульса с часов (**BLE Heart Rate `0x180D`**)
+- Синхронизация тренировок в **Health Connect**
+- 3 переключаемые адаптивные иконки рабочего стола и 120 Гц векторная заставка запуска

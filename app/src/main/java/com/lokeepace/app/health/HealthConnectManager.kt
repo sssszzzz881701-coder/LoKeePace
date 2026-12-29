@@ -40,6 +40,7 @@ class HealthConnectManager(private val context: Context) {
 
     suspend fun writeWorkout(
         state: WorkoutState,
+        hrSamples: List<Pair<Long, Long>>,
         startTime: Instant,
         endTime: Instant
     ): Result<String> = runCatching {
@@ -119,13 +120,13 @@ class HealthConnectManager(private val context: Context) {
                 metadata = metadata
             )
         }
-        if (state.hrSamples.isNotEmpty()) {
+        if (hrSamples.isNotEmpty()) {
             records += HeartRateRecord(
                 startTime = startTime,
                 startZoneOffset = zoneOffset,
                 endTime = safeEnd,
                 endZoneOffset = zoneOffset,
-                samples = state.hrSamples.map { (epochMs, bpm) ->
+                samples = hrSamples.map { (epochMs, bpm) ->
                     HeartRateRecord.Sample(
                         time = Instant.ofEpochMilli(epochMs),
                         beatsPerMinute = bpm
