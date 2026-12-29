@@ -2,6 +2,11 @@
 
 **LoKeePace** — современное Android-приложение для беговой дорожки **RFX T340F** (замена штатного FitShow) для OnePlus 15 с тёмным OLED-интерфейсом, живой карточкой на экране блокировки, пилюлей во Fluid Cloud, приёмом трансляции пульса с часов (BLE Heart Rate) и записью тренировок в Health Connect.
 
+## v0.1.2 (261229-0615)
+- **Обновлён `compileSdk = 37`**: устранена ошибка `checkDebugAarMetadata` для Compose 1.12.1 (при сохранении `targetSdk = 36` для ColorOS 17).
+- **Исправлен флаг Live Update / Fluid Cloud**: промо-флаг `android.requestPromotedOngoing` передаётся через стандартный `Bundle` в `Notification.Builder` без ошибки компиляции.
+- **Исправлен перенос строк в BLE-логе**: устранена синтаксическая ошибка в `DialogsAndSheets.kt`.
+
 ## v0.1.1 (261229-0610)
 - **Исправлена зависимость Compose BOM**: заменена несуществующая `2026.04.00` на проверенную `2026.09.00` для стабильной сборки в GitHub Actions.
 - **Поддержка «Тестовой ветки» StarForge**: в `.github/workflows/build.yml` добавлена ветка `starforge-test-overlay`, чтобы можно было безопасно тестировать сборки без прямого коммита в `main`.

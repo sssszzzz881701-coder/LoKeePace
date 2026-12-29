@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -333,7 +334,7 @@ class WorkoutForegroundService : Service() {
                 .setOnlyAlertOnce(true)
                 .setUsesChronometer(state.phase == WorkoutPhase.RUNNING)
                 .setWhen(System.currentTimeMillis() - state.elapsedSeconds * 1000L)
-                .setRequestPromotedOngoing(true)
+                .addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
                 .setShortCriticalText(shortChip)
                 .setStyle(progressStyle)
                 .addAction(Notification.Action.Builder(null, pauseLabel, pauseIntent).build())

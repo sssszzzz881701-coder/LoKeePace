@@ -96,16 +96,14 @@ fun BleConnectionDialog(
                 if (rawLog.isNotEmpty()) {
                     Text("Диагностический BLE-лог:", color = LoKeeColors.TextSecondary, fontSize = 11.sp)
                     Text(
-                        text = rawLog.takeLast(6).joinToString("
-"),
+                        text = rawLog.takeLast(6).joinToString("\n"),
                         color = LoKeeColors.Cyan,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace
                     )
                     TextButton(onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("LoKeePace BLE Log", rawLog.joinToString("
-")))
+                        cm.setPrimaryClip(ClipData.newPlainText("LoKeePace BLE Log", rawLog.joinToString("\n")))
                     }) {
                         Text("Скопировать сырой BLE-лог", color = LoKeeColors.Mint)
                     }
