@@ -52,6 +52,7 @@ import com.lokeepace.app.ui.components.LaunchSplashOverlay
 import com.lokeepace.app.ui.screens.BleConnectionDialog
 import com.lokeepace.app.ui.screens.ChallengesScreen
 import com.lokeepace.app.ui.screens.CrashLogsDialog
+import com.lokeepace.app.ui.screens.MusicCoachSheet
 import com.lokeepace.app.ui.screens.PlansScreen
 import com.lokeepace.app.ui.screens.SettingsDialog
 import com.lokeepace.app.ui.screens.StatsScreen
@@ -94,6 +95,9 @@ class MainActivity : ComponentActivity() {
     var showWalkingSheet by remember { mutableStateOf(false) }
     var showFaqSheet by remember { mutableStateOf(false) }
     var showCustomIntervalSheet by remember { mutableStateOf(false) }
+    var showMusicCoachSheet by remember { mutableStateOf(false) }
+    val audioCoordinator = remember { WorkoutForegroundService.ensureAudio(this@MainActivity) }
+    val audioState by audioCoordinator.state.collectAsStateWithLifecycle()
     var healthWriteEnabled by remember { mutableStateOf(prefs.isHealthConnectWriteEnabled()) }
     var blePacketLoggerEnabled by remember { mutableStateOf(prefs.isBlePacketLoggerEnabled()) }
     var speedMode by remember { mutableStateOf(prefs.getTreadmillSpeedMode()) }
@@ -246,7 +250,12 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 },
-                                onChangeSpeed = { delta -> WorkoutForegroundService.adjustTargetSpeed(this@MainActivity, delta) }
+                                onChangeSpeed = { delta -> WorkoutForegroundService.adjustTargetSpeed(this@MainActivity, delta) },
+                                audioState = audioState,
+                                onOpenMusicCoach = { showMusicCoachSheet = true },
+                                onToggleMusicPlay = { audioCoordinator.toggleMusicPlay() },
+                                onToggleCoach = { audioCoordinator.toggleCoachEnabled() },
+                                onTrackFeedback = { fb -> audioCoordinator.recordFeedback(fb) }
                             )
                             AppTab.PLANS -> PlansScreen(
                                 state = workoutState,
@@ -447,6 +456,24 @@ class MainActivity : ComponentActivity() {
                             },
                             onDeletePreset = { id -> db.deleteCustomPreset(id) },
                             onDismiss = { showCustomIntervalSheet = false }
+                        )
+                    }
+
+                    if (showMusicCoachSheet) {
+                        MusicCoachSheet(
+                            audioState = audioState,
+                            onSelectGenre = { audioCoordinator.setGenre(it) },
+                            onToggleVocal = { audioCoordinator.setVocalMelodyEnabled(it) },
+                            onTogglePlay = { audioCoordinator.toggleMusicPlay() },
+                            onNextVariation = { audioCoordinator.nextVariation() },
+                            onVolumeChange = { audioCoordinator.setMusicVolume(it) },
+                            onFeedback = { audioCoordinator.recordFeedback(it) },
+                            onToggleCoach = { audioCoordinator.toggleCoachEnabled() },
+                            onSelectCoachGender = { audioCoordinator.setCoachGender(it) },
+                            onChangeHrLimit = { audioCoordinator.setCoachHrLimit(it) },
+                            onPreviewCoach = { audioCoordinator.previewCoachVoice() },
+                            onToggleNightGen = { audioCoordinator.setNightGenerationOnCharge(it) },
+                            onDismiss = { showMusicCoachSheet = false }
                         )
                     }
 

@@ -22,6 +22,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.lokeepace.app.MainActivity
 import com.lokeepace.app.R
+import com.lokeepace.app.audio.AudioCoachCoordinator
 import com.lokeepace.app.ble.TreadmillBleController
 import com.lokeepace.app.data.AppPreferences
 import com.lokeepace.app.data.LocalWorkoutDb
@@ -77,6 +78,10 @@ class WorkoutForegroundService : Service() {
         var workoutDb: LocalWorkoutDb? = null
             private set
 
+        @Volatile
+        var audioCoordinator: AudioCoachCoordinator? = null
+            private set
+
         fun ensureBle(context: Context): TreadmillBleController {
             return bleController ?: synchronized(this) {
                 bleController ?: TreadmillBleController(context.applicationContext).also {
@@ -92,6 +97,14 @@ class WorkoutForegroundService : Service() {
             return workoutDb ?: synchronized(this) {
                 workoutDb ?: LocalWorkoutDb(context.applicationContext).also {
                     workoutDb = it
+                }
+            }
+        }
+
+        fun ensureAudio(context: Context): AudioCoachCoordinator {
+            return audioCoordinator ?: synchronized(this) {
+                audioCoordinator ?: AudioCoachCoordinator(context.applicationContext).also {
+                    audioCoordinator = it
                 }
             }
         }
@@ -176,6 +189,7 @@ class WorkoutForegroundService : Service() {
         prefs = AppPreferences(applicationContext)
         ensureBle(applicationContext)
         ensureDb(applicationContext)
+        ensureAudio(applicationContext)
         createChannel()
         cacheNotificationObjects()
         observeBleStreams()
@@ -283,6 +297,8 @@ class WorkoutForegroundService : Service() {
 
     override fun onDestroy() {
         tickerJob?.cancel()
+        // Keep app-scoped audioCoordinator alive so MainActivity never holds a cancelled instance
+        // and the final coach TTS utterance finishes smoothly after stopSelf().
         scope.cancel()
         super.onDestroy()
     }
@@ -307,7 +323,7 @@ class WorkoutForegroundService : Service() {
         val hasActivity = ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
         val hasBtConnect = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        var types = 0
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         if (hasActivity) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
         if (hasBtConnect) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         return types
@@ -377,6 +393,7 @@ class WorkoutForegroundService : Service() {
             ble.sendTargetSpeed(initialSpeed)
         }
 
+        ensureAudio(applicationContext).onWorkoutStarted(initialSpeed)
         startTicker()
         CrashLogger.event("WORKOUT", "Старт: $title (demo=$demo, mode=${mode.label}, intervals=${activeIntervals.size})")
     }
@@ -413,6 +430,7 @@ class WorkoutForegroundService : Service() {
                         nextBlockRem = nextB.durationSec
                         playChime()
                         setTargetSpeed(applicationContext, nextB.speedKmh)
+                        audioCoordinator?.onIntervalChanged(nextB)
                     } else {
                         nextBlockRem = rem
                     }
@@ -445,6 +463,7 @@ class WorkoutForegroundService : Service() {
                         reached = true
                         playChime()
                         CrashLogger.event("GOAL", "Цель достигнута: ${goal.type.label} ${goal.targetValue}")
+                        audioCoordinator?.onGoalReached(goal)
                         if (goal.autoSlowdownOnFinish && !st.demoMode && st.treadmillConnected) {
                             setTargetSpeed(applicationContext, 1.0)
                         }
@@ -464,6 +483,7 @@ class WorkoutForegroundService : Service() {
                     activeBlockRemainingSec = nextBlockRem
                 )
                 _workoutState.value = updated
+                audioCoordinator?.onWorkoutTick(updated)
                 maybePushNotification(updated, force = reached && !st.goalReached)
             }
         }
@@ -474,8 +494,11 @@ class WorkoutForegroundService : Service() {
             val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
             tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
             scope.launch {
-                delay(300L)
-                tg.release()
+                try {
+                    delay(300L)
+                } finally {
+                    runCatching { tg.release() }
+                }
             }
         }
     }
@@ -494,11 +517,13 @@ class WorkoutForegroundService : Service() {
             if (next == WorkoutPhase.PAUSED) ble.sendPause() else ble.sendStartOrResume()
         }
         maybePushNotification(updated, force = true)
+        audioCoordinator?.onWorkoutPaused(next == WorkoutPhase.PAUSED)
         CrashLogger.event("WORKOUT", "Фаза: $next")
     }
 
     private fun stopWorkoutSession() {
         tickerJob?.cancel()
+        audioCoordinator?.onWorkoutStopped()
         val snapshot = _workoutState.value
         val endInstant = Instant.now()
         val hrSnapshot = synchronized(hrSamplesLock) { hrSamplesBuffer.toList() }

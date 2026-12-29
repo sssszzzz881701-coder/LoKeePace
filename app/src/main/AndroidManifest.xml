@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
     <!-- Health Connect Write Permissions -->
@@ -41,6 +42,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait"
@@ -103,7 +105,7 @@
             android:name=".service.WorkoutForegroundService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="health|connectedDevice" />
+            android:foregroundServiceType="health|connectedDevice|mediaPlayback" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

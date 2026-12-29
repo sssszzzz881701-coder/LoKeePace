@@ -57,6 +57,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lokeepace.app.model.AppIconStyle
+import com.lokeepace.app.model.AudioEngineState
+import com.lokeepace.app.model.TrackFeedback
+import com.lokeepace.app.ui.components.MusicCoachPill
 import com.lokeepace.app.model.RemoteUiMode
 import com.lokeepace.app.model.TreadmillSpeedMode
 import com.lokeepace.app.model.WorkoutPhase
@@ -95,7 +98,12 @@ fun WorkoutScreen(
     onOpenGoalSheet: () -> Unit = {},
     onOpenCustomInterval: () -> Unit = {},
     onOpenWalkingPresets: () -> Unit = {},
-    onOpenTipsFaq: () -> Unit = {}
+    onOpenTipsFaq: () -> Unit = {},
+    audioState: AudioEngineState = AudioEngineState(),
+    onOpenMusicCoach: () -> Unit = {},
+    onToggleMusicPlay: () -> Unit = {},
+    onToggleCoach: () -> Unit = {},
+    onTrackFeedback: (TrackFeedback) -> Unit = {}
 ) {
     val context = LocalContext.current
     val showStub: (String) -> Unit = { title ->
@@ -105,13 +113,18 @@ fun WorkoutScreen(
     if (remoteUiMode == RemoteUiMode.FULLSCREEN_HUD) {
         FullscreenRemoteHud(
             state = state,
+            audioState = audioState,
             onExit = { onSetRemoteMode(RemoteUiMode.TOP_THIRD_DOCK) },
             onStart = { onStartWorkout(!state.treadmillConnected) },
             onPauseResume = onPauseResume,
             onStop = onStopWorkout,
             onAdjustSpeed = onChangeSpeed,
             onSetSpeed = onSetSpeed,
-            onToggleSpeedMode = onToggleSpeedMode
+            onToggleSpeedMode = onToggleSpeedMode,
+            onOpenMusicCoach = onOpenMusicCoach,
+            onToggleMusicPlay = onToggleMusicPlay,
+            onToggleCoach = onToggleCoach,
+            onTrackFeedback = onTrackFeedback
         )
         return
     }
@@ -120,8 +133,8 @@ fun WorkoutScreen(
         BentoItem("Прогулки", "$walkingCount программ", Icons.Rounded.Landscape, LoKeeColors.Sky),
         BentoItem("Советы и FAQ", "$faqCount статей", Icons.Rounded.AutoStories, LoKeeColors.WarmSand),
         BentoItem("Обучение", "Скоро", Icons.Rounded.School, Color(0xFF5FE7A7)),
-        BentoItem("С тренером", "Скоро", Icons.Rounded.Sports, LoKeeColors.VioletBright),
-        BentoItem("Музыка", "Скоро", Icons.Rounded.Headphones, LoKeeColors.Pink),
+        BentoItem("С тренером", if (audioState.coachEnabled) audioState.coachGender.title else "Выключен", Icons.Rounded.Sports, LoKeeColors.VioletBright),
+        BentoItem("Музыка", "${if (audioState.genre.title == "Drum & Bass") "DnB" else audioState.genre.title} · ${audioState.currentBpm} BPM", Icons.Rounded.Headphones, LoKeeColors.Pink),
         BentoItem("Маршруты", "Скоро", Icons.Rounded.Route, LoKeeColors.Amber)
     )
 
@@ -187,6 +200,16 @@ fun WorkoutScreen(
             }
         }
 
+        item(key = "music_coach_pill") {
+            MusicCoachPill(
+                audioState = audioState,
+                onOpenSheet = onOpenMusicCoach,
+                onTogglePlay = onToggleMusicPlay,
+                onToggleCoach = onToggleCoach,
+                onFeedback = onTrackFeedback
+            )
+        }
+
         item(key = "library_header") {
             Text(
                 text = "БИБЛИОТЕКА",
@@ -208,12 +231,12 @@ fun WorkoutScreen(
                 BentoTile(
                     item = left,
                     modifier = Modifier.weight(1f),
-                    onClick = { when (left.title) { "Прогулки" -> onOpenWalkingPresets(); "Советы и FAQ" -> onOpenTipsFaq(); else -> showStub(left.title) } }
+                    onClick = { when (left.title) { "Прогулки" -> onOpenWalkingPresets(); "Советы и FAQ" -> onOpenTipsFaq(); "С тренером", "Музыка" -> onOpenMusicCoach(); else -> showStub(left.title) } }
                 )
                 BentoTile(
                     item = right,
                     modifier = Modifier.weight(1f),
-                    onClick = { when (right.title) { "Прогулки" -> onOpenWalkingPresets(); "Советы и FAQ" -> onOpenTipsFaq(); else -> showStub(right.title) } }
+                    onClick = { when (right.title) { "Прогулки" -> onOpenWalkingPresets(); "Советы и FAQ" -> onOpenTipsFaq(); "С тренером", "Музыка" -> onOpenMusicCoach(); else -> showStub(right.title) } }
                 )
             }
         }
@@ -537,13 +560,13 @@ private fun LiveWorkoutHudCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = { onChangeSpeed((state.speedKmh - 0.5).coerceAtLeast(1.0)) },
+                    onClick = { onChangeSpeed(-0.5) },
                     modifier = Modifier.weight(1f).height(44.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)
                 ) { Text("−0.5 км/ч", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold) }
                 Button(
-                    onClick = { onChangeSpeed((state.speedKmh + 0.5).coerceAtMost(state.speedMode.maxKmh)) },
+                    onClick = { onChangeSpeed(0.5) },
                     modifier = Modifier.weight(1f).height(44.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)
@@ -746,13 +769,18 @@ private fun TopThirdRemoteDock(
 @Composable
 private fun FullscreenRemoteHud(
     state: WorkoutState,
+    audioState: AudioEngineState,
     onExit: () -> Unit,
     onStart: () -> Unit,
     onPauseResume: () -> Unit,
     onStop: () -> Unit,
     onAdjustSpeed: (Double) -> Unit,
     onSetSpeed: (Double) -> Unit,
-    onToggleSpeedMode: () -> Unit
+    onToggleSpeedMode: () -> Unit,
+    onOpenMusicCoach: () -> Unit,
+    onToggleMusicPlay: () -> Unit,
+    onToggleCoach: () -> Unit,
+    onTrackFeedback: (TrackFeedback) -> Unit
 ) {
     val isActive = state.phase == WorkoutPhase.RUNNING || state.phase == WorkoutPhase.PAUSED
     val presets = if (state.speedMode == TreadmillSpeedMode.PANEL_1_6) listOf(2.0, 3.0, 4.5, 6.0)
@@ -803,6 +831,15 @@ private fun FullscreenRemoteHud(
                 Text("Свернуть", color = LoKeeColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
         }
+
+        MusicCoachPill(
+            audioState = audioState,
+            onOpenSheet = onOpenMusicCoach,
+            onTogglePlay = onToggleMusicPlay,
+            onToggleCoach = onToggleCoach,
+            onFeedback = onTrackFeedback,
+            compact = true
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),

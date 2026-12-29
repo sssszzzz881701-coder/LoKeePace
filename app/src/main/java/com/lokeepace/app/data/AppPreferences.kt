@@ -2,7 +2,9 @@ package com.lokeepace.app.data
 
 import android.content.Context
 import com.lokeepace.app.model.AppIconStyle
+import com.lokeepace.app.model.CoachVoiceGender
 import com.lokeepace.app.model.GoalType
+import com.lokeepace.app.model.MusicGenre
 import com.lokeepace.app.model.NavCapsuleStyle
 import com.lokeepace.app.model.TreadmillSpeedMode
 
@@ -104,4 +106,49 @@ class AppPreferences(context: Context) {
     }
 
     fun getDailyKcalGoal(): Int = prefs.getInt("daily_kcal_goal", 500)
+
+    // --- Музыка, голосовой тренер и карта вкусов (v0.3.0) ---
+    fun isMusicEnabled(): Boolean = prefs.getBoolean("music_enabled", true)
+    fun setMusicEnabled(enabled: Boolean) { prefs.edit().putBoolean("music_enabled", enabled).apply() }
+
+    fun getMusicGenre(): MusicGenre {
+        val raw = prefs.getString("music_genre", MusicGenre.ROCK.name)
+        return MusicGenre.entries.firstOrNull { it.name == raw } ?: MusicGenre.ROCK
+    }
+    fun setMusicGenre(genre: MusicGenre) { prefs.edit().putString("music_genre", genre.name).apply() }
+
+    fun isMusicVocalEnabled(): Boolean = prefs.getBoolean("music_vocal_enabled", true)
+    fun setMusicVocalEnabled(enabled: Boolean) { prefs.edit().putBoolean("music_vocal_enabled", enabled).apply() }
+
+    fun getMusicVolume(): Float = prefs.getFloat("music_volume", 0.72f).coerceIn(0.1f, 1.0f)
+    fun setMusicVolume(volume: Float) { prefs.edit().putFloat("music_volume", volume.coerceIn(0.1f, 1.0f)).apply() }
+
+    fun isCoachEnabled(): Boolean = prefs.getBoolean("coach_enabled", true)
+    fun setCoachEnabled(enabled: Boolean) { prefs.edit().putBoolean("coach_enabled", enabled).apply() }
+
+    fun getCoachVoiceGender(): CoachVoiceGender {
+        val raw = prefs.getString("coach_gender", CoachVoiceGender.FEMALE.name)
+        return CoachVoiceGender.entries.firstOrNull { it.name == raw } ?: CoachVoiceGender.FEMALE
+    }
+    fun setCoachVoiceGender(gender: CoachVoiceGender) { prefs.edit().putString("coach_gender", gender.name).apply() }
+
+    fun getCoachHrLimitBpm(): Int = prefs.getInt("coach_hr_limit_bpm", 160).coerceIn(115, 195)
+    fun setCoachHrLimitBpm(bpm: Int) { prefs.edit().putInt("coach_hr_limit_bpm", bpm.coerceIn(115, 195)).apply() }
+
+    fun isNightMusicGenEnabled(): Boolean = prefs.getBoolean("night_music_gen", true)
+    fun setNightMusicGenEnabled(enabled: Boolean) { prefs.edit().putBoolean("night_music_gen", enabled).apply() }
+
+    fun getGenreTasteScores(): Map<MusicGenre, Int> =
+        MusicGenre.entries.associateWith { prefs.getInt("taste_genre_${it.name}", 0) }
+
+    fun adjustGenreTaste(genre: MusicGenre, delta: Int) {
+        val cur = prefs.getInt("taste_genre_${genre.name}", 0)
+        prefs.edit().putInt("taste_genre_${genre.name}", (cur + delta).coerceIn(-20, 50)).apply()
+    }
+
+    fun getVocalTasteBalance(): Int = prefs.getInt("taste_vocal_balance", 0)
+    fun adjustVocalTaste(delta: Int) {
+        val cur = prefs.getInt("taste_vocal_balance", 0)
+        prefs.edit().putInt("taste_vocal_balance", (cur + delta).coerceIn(-20, 50)).apply()
+    }
 }
