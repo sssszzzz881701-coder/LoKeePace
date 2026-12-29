@@ -10,8 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -22,9 +23,16 @@ import androidx.core.content.ContextCompat
 import com.lokeepace.app.MainActivity
 import com.lokeepace.app.R
 import com.lokeepace.app.ble.TreadmillBleController
+import com.lokeepace.app.data.AppPreferences
+import com.lokeepace.app.data.LocalWorkoutDb
 import com.lokeepace.app.debug.CrashLogger
 import com.lokeepace.app.health.HealthConnectManager
+import com.lokeepace.app.model.IntervalBlock
+import com.lokeepace.app.model.LinkHealth
+import com.lokeepace.app.model.TreadmillSpeedMode
+import com.lokeepace.app.model.WorkoutGoal
 import com.lokeepace.app.model.WorkoutPhase
+import com.lokeepace.app.model.WorkoutSessionRecord
 import com.lokeepace.app.model.WorkoutState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +47,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
-import kotlin.math.abs
+import java.util.UUID
 import kotlin.math.roundToInt
 
 class WorkoutForegroundService : Service() {
@@ -52,20 +60,80 @@ class WorkoutForegroundService : Service() {
         const val ACTION_PAUSE_RESUME = "com.lokeepace.app.ACTION_PAUSE_RESUME"
         const val ACTION_STOP = "com.lokeepace.app.ACTION_STOP"
         const val EXTRA_DEMO = "extra_demo"
+        const val EXTRA_TITLE = "extra_title"
         const val EXTRA_TARGET_MIN = "extra_target_min"
 
         private val _workoutState = MutableStateFlow(WorkoutState())
         val workoutState: StateFlow<WorkoutState> = _workoutState.asStateFlow()
 
+        private val _pendingGoal = MutableStateFlow<WorkoutGoal?>(null)
+        private val _pendingIntervals = MutableStateFlow<List<IntervalBlock>>(emptyList())
+
         @Volatile
         var bleController: TreadmillBleController? = null
+            private set
+
+        @Volatile
+        var workoutDb: LocalWorkoutDb? = null
             private set
 
         fun ensureBle(context: Context): TreadmillBleController {
             return bleController ?: synchronized(this) {
                 bleController ?: TreadmillBleController(context.applicationContext).also {
+                    val prefs = AppPreferences(context.applicationContext)
+                    it.setPacketLoggerEnabled(prefs.isBlePacketLoggerEnabled())
+                    it.setSpeedMode(prefs.getTreadmillSpeedMode())
                     bleController = it
                 }
+            }
+        }
+
+        fun ensureDb(context: Context): LocalWorkoutDb {
+            return workoutDb ?: synchronized(this) {
+                workoutDb ?: LocalWorkoutDb(context.applicationContext).also {
+                    workoutDb = it
+                }
+            }
+        }
+
+        fun prepareGoal(goal: WorkoutGoal?) {
+            _pendingGoal.value = goal
+        }
+
+        fun prepareIntervals(blocks: List<IntervalBlock>) {
+            _pendingIntervals.value = blocks
+        }
+
+        fun setSpeedMode(context: Context, mode: TreadmillSpeedMode) {
+            AppPreferences(context).setTreadmillSpeedMode(mode)
+            ensureBle(context).setSpeedMode(mode)
+            _workoutState.update { st ->
+                st.copy(
+                    speedMode = mode,
+                    targetSpeedKmh = st.targetSpeedKmh.coerceIn(mode.minKmh, mode.maxKmh),
+                    speedKmh = if (st.speedKmh > 0) st.speedKmh.coerceIn(0.0, mode.maxKmh) else 0.0
+                )
+            }
+        }
+
+        fun adjustTargetSpeed(context: Context, deltaKmh: Double) {
+            val st = _workoutState.value
+            val mode = st.speedMode
+            val base = if (st.targetSpeedKmh > 0.0) st.targetSpeedKmh else st.speedKmh.coerceAtLeast(mode.minKmh)
+            setTargetSpeed(context, base + deltaKmh)
+        }
+
+        fun setTargetSpeed(context: Context, kmh: Double) {
+            val st = _workoutState.value
+            val clamped = ((kmh.coerceIn(st.speedMode.minKmh, st.speedMode.maxKmh)) * 10.0).roundToInt() / 10.0
+            _workoutState.update {
+                it.copy(
+                    targetSpeedKmh = clamped,
+                    speedKmh = if (it.demoMode && it.phase == WorkoutPhase.RUNNING) clamped else it.speedKmh
+                )
+            }
+            if (!st.demoMode && st.treadmillConnected) {
+                ensureBle(context).sendTargetSpeed(clamped)
             }
         }
     }
@@ -74,15 +142,30 @@ class WorkoutForegroundService : Service() {
     private lateinit var notificationManager: NotificationManager
     private lateinit var powerManager: PowerManager
     private lateinit var healthManager: HealthConnectManager
+    private lateinit var prefs: AppPreferences
+
+    // Cached objects to eliminate ColorOS SystemUI lag on notify()
+    private lateinit var cachedOpenIntent: PendingIntent
+    private lateinit var cachedPauseIntent: PendingIntent
+    private lateinit var cachedStopIntent: PendingIntent
+    private lateinit var cachedTrackerIcon: Icon
 
     private val hrSamplesLock = Any()
     private val hrSamplesBuffer = ArrayList<Pair<Long, Long>>(256)
+    private var maxSpeedObserved = 0.0
+    private var speedSum = 0.0
+    private var speedCount = 0
+    private var hrSum = 0
+    private var hrCount = 0
+    private var maxHrObserved = 0
+
+    private var activeIntervals: List<IntervalBlock> = emptyList()
+    private var currentBlockIdx = 0
+    private var currentBlockElapsed = 0
 
     private var tickerJob: Job? = null
     private var startInstant: Instant = Instant.now()
     private var lastNotifyMs: Long = 0L
-    private var lastNotifiedSteps: Int = -1
-    private var lastNotifiedHr: Int = -1
     private var isForegroundActive: Boolean = false
 
     override fun onCreate() {
@@ -90,46 +173,62 @@ class WorkoutForegroundService : Service() {
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         healthManager = HealthConnectManager(applicationContext)
+        prefs = AppPreferences(applicationContext)
         ensureBle(applicationContext)
+        ensureDb(applicationContext)
         createChannel()
+        cacheNotificationObjects()
         observeBleStreams()
+
+        CrashLogger.setDiagContextProvider {
+            val st = _workoutState.value
+            val cs = st.connectionStatus
+            "treadmill=${cs.treadmill.health}(${cs.treadmill.protocol ?: "-"},age=${cs.treadmill.lastPacketAgeMs ?: -1}ms), " +
+                "hr=${cs.heartRate.health}(bpm=${st.heartRateBpm},age=${cs.heartRate.lastPacketAgeMs ?: -1}ms), " +
+                "phase=${st.phase}, demo=${st.demoMode}, hcWrite=${prefs.isHealthConnectWriteEnabled()}"
+        }
         CrashLogger.event("FGS", "WorkoutForegroundService created")
+    }
+
+    private fun cacheNotificationObjects() {
+        val openActivity = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        cachedOpenIntent = PendingIntent.getActivity(
+            this, 10, openActivity,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val pauseAction = Intent(this, WorkoutForegroundService::class.java).apply { action = ACTION_PAUSE_RESUME }
+        cachedPauseIntent = PendingIntent.getService(
+            this, 11, pauseAction,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopAction = Intent(this, WorkoutForegroundService::class.java).apply { action = ACTION_STOP }
+        cachedStopIntent = PendingIntent.getService(
+            this, 12, stopAction,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        cachedTrackerIcon = Icon.createWithResource(this, R.drawable.ic_stat_lokeepace)
     }
 
     private fun observeBleStreams() {
         val ble = ensureBle(applicationContext)
+        scope.launch { ble.treadmillConnected.collect { v -> _workoutState.update { it.copy(treadmillConnected = v) } } }
+        scope.launch { ble.treadmillName.collect { v -> _workoutState.update { it.copy(treadmillName = v) } } }
+        scope.launch { ble.protocolLabel.collect { v -> _workoutState.update { it.copy(protocolLabel = v) } } }
+        scope.launch { ble.hrConnected.collect { v -> _workoutState.update { it.copy(hrConnected = v) } } }
+        scope.launch { ble.hrDeviceName.collect { v -> _workoutState.update { it.copy(hrDeviceName = v) } } }
+        scope.launch { ble.hrSensorContact.collect { v -> _workoutState.update { it.copy(hrSensorContact = v) } } }
         scope.launch {
-            ble.treadmillConnected.collect { connected ->
-                _workoutState.update { it.copy(treadmillConnected = connected) }
-            }
-        }
-        scope.launch {
-            ble.treadmillName.collect { name ->
-                _workoutState.update { it.copy(treadmillName = name) }
-            }
-        }
-        scope.launch {
-            ble.protocolLabel.collect { proto ->
-                _workoutState.update { it.copy(protocolLabel = proto) }
-            }
-        }
-        scope.launch {
-            ble.hrConnected.collect { connected ->
-                _workoutState.update { it.copy(hrConnected = connected) }
-            }
-        }
-        scope.launch {
-            ble.hrDeviceName.collect { name ->
-                _workoutState.update { it.copy(hrDeviceName = name) }
+            ble.connectionStatus.collect { cs ->
+                _workoutState.update { it.copy(connectionStatus = cs) }
             }
         }
         scope.launch {
             ble.heartRateBpm.collect { bpm ->
                 val current = _workoutState.value
                 if (current.phase == WorkoutPhase.RUNNING && bpm > 0) {
-                    synchronized(hrSamplesLock) {
-                        hrSamplesBuffer.add(System.currentTimeMillis() to bpm.toLong())
-                    }
+                    recordHrSample(bpm)
                 }
                 _workoutState.update { it.copy(heartRateBpm = bpm) }
             }
@@ -138,6 +237,11 @@ class WorkoutForegroundService : Service() {
             ble.telemetry.collect { tel ->
                 _workoutState.update { st ->
                     if (st.phase == WorkoutPhase.RUNNING && !st.demoMode) {
+                        if (tel.speedKmh > 0.0) {
+                            speedSum += tel.speedKmh
+                            speedCount++
+                            if (tel.speedKmh > maxSpeedObserved) maxSpeedObserved = tel.speedKmh
+                        }
                         st.copy(
                             speedKmh = tel.speedKmh,
                             distanceKm = tel.distanceKm,
@@ -150,299 +254,29 @@ class WorkoutForegroundService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null) {
-            stopSelf()
-            return START_NOT_STICKY
+    private fun recordHrSample(bpm: Int) {
+        synchronized(hrSamplesLock) {
+            if (hrSamplesBuffer.size < 7_200) {
+                hrSamplesBuffer.add(System.currentTimeMillis() to bpm.toLong())
+            }
         }
-        when (intent.action) {
+        hrSum += bpm
+        hrCount++
+        if (bpm > maxHrObserved) maxHrObserved = bpm
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
             ACTION_START -> {
-                val demo = intent.getBooleanExtra(EXTRA_DEMO, false)
+                val demo = intent.getBooleanExtra(EXTRA_DEMO, true)
+                val title = intent.getStringExtra(EXTRA_TITLE) ?: if (demo) "Демо-тренировка" else "Быстрый старт"
                 val targetMin = intent.getIntExtra(EXTRA_TARGET_MIN, 30)
-                startWorkout(demo, targetMin)
+                startWorkoutSession(demo, title, targetMin)
             }
             ACTION_PAUSE_RESUME -> togglePauseResume()
-            ACTION_STOP -> stopAndSaveWorkout()
+            ACTION_STOP -> stopWorkoutSession()
         }
         return START_NOT_STICKY
-    }
-
-    private fun resolveAllowedFgsType(): Int {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return 0
-        var mask = 0
-        val hasHealth = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.ACTIVITY_RECOGNITION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasHealth) {
-            mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-        }
-        val hasBt = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            ContextCompat.checkSelfPermission(
-                this, Manifest.permission.BLUETOOTH_CONNECT
-            ) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(
-                this, Manifest.permission.BLUETOOTH_SCAN
-            ) == PackageManager.PERMISSION_GRANTED
-        if (hasBt) {
-            mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        }
-        return mask
-    }
-
-    private fun startWorkout(demo: Boolean, targetMin: Int) {
-        CrashLogger.event("FGS", "startWorkout(demo=$demo, targetMin=$targetMin)")
-        startInstant = Instant.now()
-        synchronized(hrSamplesLock) { hrSamplesBuffer.clear() }
-        _workoutState.update {
-            it.copy(
-                phase = WorkoutPhase.RUNNING,
-                demoMode = demo,
-                elapsedSeconds = 0L,
-                targetMinutes = targetMin,
-                speedKmh = if (demo) 6.4 else it.speedKmh,
-                distanceKm = 0.0,
-                steps = 0,
-                caloriesKcal = 0,
-                lastHealthSyncMessage = null
-            )
-        }
-
-        val notif = buildLiveNotification(_workoutState.value)
-        val fgsType = resolveAllowedFgsType()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && fgsType == 0) {
-            CrashLogger.logError("FGS", "Нет разрешений ACTIVITY_RECOGNITION/BLUETOOTH для Foreground Service")
-            _workoutState.update {
-                it.copy(
-                    phase = WorkoutPhase.IDLE,
-                    lastHealthSyncMessage = "Выдай разрешения «Физическая активность» или «Bluetooth» для старта"
-                )
-            }
-            stopSelf()
-            return
-        }
-
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notif, fgsType)
-            isForegroundActive = true
-            lastNotifyMs = System.currentTimeMillis()
-        } catch (e: Exception) {
-            CrashLogger.logError("FGS", "ServiceCompat.startForeground failed (type=$fgsType)", e)
-            _workoutState.update {
-                it.copy(
-                    phase = WorkoutPhase.IDLE,
-                    lastHealthSyncMessage = "Ошибка запуска сервиса (сохранено в Логи и краши)"
-                )
-            }
-            stopSelf()
-            return
-        }
-
-        startTicker()
-    }
-
-    private fun startTicker() {
-        tickerJob?.cancel()
-        tickerJob = scope.launch {
-            while (isActive) {
-                delay(1000L)
-                val current = _workoutState.value
-                if (current.phase != WorkoutPhase.RUNNING) break
-                val nextElapsed = current.elapsedSeconds + 1L
-                val updated = if (current.demoMode) {
-                    val speed = 6.2 + ((nextElapsed % 20) / 10.0)
-                    val dist = current.distanceKm + (speed / 3600.0)
-                    val steps = current.steps + 2
-                    val hr = if (current.hrConnected && current.heartRateBpm > 0) {
-                        current.heartRateBpm
-                    } else {
-                        126 + ((nextElapsed % 12).toInt())
-                    }
-                    val kcal = (dist * 62.0).roundToInt()
-                    synchronized(hrSamplesLock) {
-                        hrSamplesBuffer.add(System.currentTimeMillis() to hr.toLong())
-                    }
-                    current.copy(
-                        elapsedSeconds = nextElapsed,
-                        speedKmh = speed,
-                        distanceKm = dist,
-                        steps = steps,
-                        caloriesKcal = kcal,
-                        heartRateBpm = hr
-                    )
-                } else {
-                    current.copy(elapsedSeconds = nextElapsed)
-                }
-                _workoutState.value = updated
-                maybePushNotification(updated, force = false)
-            }
-        }
-    }
-
-    private fun togglePauseResume() {
-        val nextPhase = if (_workoutState.value.phase == WorkoutPhase.RUNNING) {
-            WorkoutPhase.PAUSED
-        } else {
-            WorkoutPhase.RUNNING
-        }
-        _workoutState.update { it.copy(phase = nextPhase) }
-        if (nextPhase == WorkoutPhase.PAUSED) {
-            tickerJob?.cancel()
-        } else {
-            startTicker()
-        }
-        maybePushNotification(_workoutState.value, force = true)
-    }
-
-    private fun stopAndSaveWorkout() {
-        CrashLogger.event("FGS", "stopAndSaveWorkout")
-        tickerJob?.cancel()
-        val snapshot = _workoutState.value
-        val hrSnapshot = synchronized(hrSamplesLock) { hrSamplesBuffer.toList() }
-        val endInstant = Instant.now()
-        _workoutState.update { it.copy(phase = WorkoutPhase.IDLE) }
-
-        scope.launch {
-            val resultMsg = if (snapshot.elapsedSeconds >= 5) {
-                healthManager.writeWorkout(snapshot, hrSnapshot, startInstant, endInstant)
-                    .fold(
-                        onSuccess = { it },
-                        onFailure = { "Health Connect: ${it.message ?: "нужны разрешения"}" }
-                    )
-            } else {
-                "Тренировка слишком короткая (<5 с)"
-            }
-            _workoutState.update { it.copy(lastHealthSyncMessage = resultMsg) }
-        }
-
-        if (isForegroundActive) {
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            isForegroundActive = false
-        }
-        stopSelf()
-    }
-
-    private fun maybePushNotification(state: WorkoutState, force: Boolean) {
-        val now = System.currentTimeMillis()
-        val screenOn = powerManager.isInteractive
-        val minIntervalMs = if (screenOn) 3_000L else 20_000L
-        val significantDelta = screenOn && (
-            abs(state.heartRateBpm - lastNotifiedHr) >= 3 ||
-                abs(state.steps - lastNotifiedSteps) >= 15
-            )
-        if (force || (now - lastNotifyMs >= minIntervalMs) || significantDelta) {
-            runCatching {
-                notificationManager.notify(NOTIFICATION_ID, buildLiveNotification(state))
-            }.onFailure {
-                CrashLogger.logError("NOTIF", "notify() failed", it)
-            }
-            lastNotifyMs = now
-            lastNotifiedHr = state.heartRateBpm
-            lastNotifiedSteps = state.steps
-        }
-    }
-
-    private fun createChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Живая тренировка (Fluid Cloud)",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Отображение шагов, пульса и прогресса на экране блокировки и во Fluid Cloud"
-            setSound(null, null)
-            enableVibration(false)
-        }
-        notificationManager.createNotificationChannel(channel)
-    }
-
-    private fun buildLiveNotification(state: WorkoutState): Notification {
-        val openIntent = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val pauseIntent = PendingIntent.getService(
-            this, 1,
-            Intent(this, WorkoutForegroundService::class.java).setAction(ACTION_PAUSE_RESUME),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val stopIntent = PendingIntent.getService(
-            this, 2,
-            Intent(this, WorkoutForegroundService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val stepsChip = if (state.steps >= 1000) "%.1fк".format(state.steps / 1000.0) else "${state.steps}"
-        val shortChip = if (state.heartRateBpm > 0) "$stepsChip·${state.heartRateBpm}" else stepsChip
-        val targetSec = (state.targetMinutes * 60).coerceAtLeast(60)
-        val progressVal = state.elapsedSeconds.toInt().coerceIn(0, targetSec)
-        val pauseLabel = if (state.phase == WorkoutPhase.PAUSED) "Продолжить" else "Пауза"
-
-        val title = if (state.phase == WorkoutPhase.PAUSED) {
-            "Пауза · ${state.treadmillName}"
-        } else {
-            "LoKeePace · %.1f км/ч".format(state.speedKmh)
-        }
-        val hrText = if (state.heartRateBpm > 0) "${state.heartRateBpm} уд/мин" else "—"
-        val body = "${state.steps} шагов · %.2f км · ♥ $hrText".format(state.distanceKm)
-
-        if (Build.VERSION.SDK_INT >= 36) {
-            val promoted = runCatching {
-                val segWarmup = (targetSec * 0.2f).roundToInt().coerceAtLeast(1)
-                val segMain = (targetSec * 0.6f).roundToInt().coerceAtLeast(1)
-                val segCool = (targetSec - segWarmup - segMain).coerceAtLeast(1)
-                val actionIcon = Icon.createWithResource(this, R.drawable.ic_stat_lokeepace)
-
-                val progressStyle = Notification.ProgressStyle()
-                    .setProgress(progressVal)
-                    .setStyledByProgress(true)
-                    .setProgressSegments(
-                        listOf(
-                            Notification.ProgressStyle.Segment(segWarmup).setColor(Color.parseColor("#03E177")),
-                            Notification.ProgressStyle.Segment(segMain).setColor(Color.parseColor("#4BA5FB")),
-                            Notification.ProgressStyle.Segment(segCool).setColor(Color.parseColor("#5AF7A8"))
-                        )
-                    )
-                    .setProgressPoints(
-                        listOf(
-                            Notification.ProgressStyle.Point(segWarmup).setColor(Color.parseColor("#03E177")),
-                            Notification.ProgressStyle.Point(segWarmup + segMain).setColor(Color.parseColor("#4BA5FB"))
-                        )
-                    )
-
-                Notification.Builder(this, CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_stat_lokeepace)
-                    .setContentTitle(title)
-                    .setContentText(body)
-                    .setContentIntent(openIntent)
-                    .setOngoing(true)
-                    .setOnlyAlertOnce(true)
-                    .setUsesChronometer(state.phase == WorkoutPhase.RUNNING)
-                    .setWhen(startInstant.toEpochMilli())
-                    .addExtras(Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
-                    .setShortCriticalText(shortChip)
-                    .setStyle(progressStyle)
-                    .addAction(Notification.Action.Builder(actionIcon, pauseLabel, pauseIntent).build())
-                    .addAction(Notification.Action.Builder(actionIcon, "Стоп", stopIntent).build())
-                    .build()
-            }.onFailure {
-                CrashLogger.logError("NOTIF", "ProgressStyle fallback triggered", it)
-            }.getOrNull()
-            if (promoted != null) return promoted
-        }
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_lokeepace)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setContentIntent(openIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setUsesChronometer(state.phase == WorkoutPhase.RUNNING)
-            .setWhen(startInstant.toEpochMilli())
-            .setProgress(targetSec, progressVal, false)
-            .addAction(0, pauseLabel, pauseIntent)
-            .addAction(0, "Стоп", stopIntent)
-            .build()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -450,7 +284,396 @@ class WorkoutForegroundService : Service() {
     override fun onDestroy() {
         tickerJob?.cancel()
         scope.cancel()
-        bleController?.closeAll()
         super.onDestroy()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Живая тренировка (Fluid Cloud)",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Отображение скорости, пульса, дистанции и статуса связи во время тренировки"
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+    }
+
+    private fun resolveForegroundServiceType(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return 0
+        val hasActivity = ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+        val hasBtConnect = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        var types = 0
+        if (hasActivity) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+        if (hasBtConnect) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        return types
+    }
+
+    private fun startWorkoutSession(demo: Boolean, title: String, targetMin: Int) {
+        startInstant = Instant.now()
+        synchronized(hrSamplesLock) { hrSamplesBuffer.clear() }
+        maxSpeedObserved = 0.0
+        speedSum = 0.0
+        speedCount = 0
+        hrSum = 0
+        hrCount = 0
+        maxHrObserved = 0
+
+        val goal = _pendingGoal.value
+        _pendingGoal.value = null
+        activeIntervals = _pendingIntervals.value
+        _pendingIntervals.value = emptyList()
+        currentBlockIdx = 0
+        currentBlockElapsed = 0
+
+        val mode = prefs.getTreadmillSpeedMode()
+        val initialSpeed = activeIntervals.firstOrNull()?.speedKmh?.coerceIn(mode.minKmh, mode.maxKmh)
+            ?: if (mode == TreadmillSpeedMode.PANEL_1_6) 3.6 else 6.0
+
+        val state = _workoutState.value.copy(
+            phase = WorkoutPhase.RUNNING,
+            demoMode = demo,
+            title = title,
+            elapsedSeconds = 0L,
+            targetMinutes = targetMin,
+            speedKmh = if (demo) initialSpeed else _workoutState.value.speedKmh,
+            targetSpeedKmh = initialSpeed,
+            distanceKm = 0.0,
+            steps = 0,
+            caloriesKcal = 0,
+            speedMode = mode,
+            activeGoal = goal,
+            goalReached = false,
+            activeBlockTitle = activeIntervals.firstOrNull()?.title,
+            activeBlockIndex = if (activeIntervals.isNotEmpty()) 1 else 0,
+            activeBlockTotal = activeIntervals.size,
+            activeBlockRemainingSec = activeIntervals.firstOrNull()?.durationSec ?: 0,
+            lastHealthSyncMessage = null
+        )
+        _workoutState.value = state
+
+        val notification = buildLiveNotification(state)
+        try {
+            val fgsType = resolveForegroundServiceType()
+            if (fgsType != 0) {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForegroundActive = true
+        } catch (t: Throwable) {
+            CrashLogger.logError("FGS", "startForeground failed", t)
+            runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
+        }
+        lastNotifyMs = System.currentTimeMillis()
+
+        if (!demo && state.treadmillConnected) {
+            val ble = ensureBle(applicationContext)
+            ble.sendStartOrResume()
+            ble.sendTargetSpeed(initialSpeed)
+        }
+
+        startTicker()
+        CrashLogger.event("WORKOUT", "Старт: $title (demo=$demo, mode=${mode.label}, intervals=${activeIntervals.size})")
+    }
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        tickerJob = scope.launch {
+            while (isActive) {
+                delay(1_000L)
+                val st = _workoutState.value
+                if (st.phase != WorkoutPhase.RUNNING) continue
+
+                val nextElapsed = st.elapsedSeconds + 1L
+                var nextSpeed = st.speedKmh
+                var nextDist = st.distanceKm
+                var nextSteps = st.steps
+                var nextCal = st.caloriesKcal
+                var nextHr = st.heartRateBpm
+
+                var nextBlockTitle = st.activeBlockTitle
+                var nextBlockIdx = st.activeBlockIndex
+                var nextBlockRem = st.activeBlockRemainingSec
+
+                if (activeIntervals.isNotEmpty() && currentBlockIdx < activeIntervals.size) {
+                    currentBlockElapsed++
+                    val block = activeIntervals[currentBlockIdx]
+                    val rem = (block.durationSec - currentBlockElapsed).coerceAtLeast(0)
+                    if (rem == 0 && currentBlockIdx + 1 < activeIntervals.size) {
+                        currentBlockIdx++
+                        currentBlockElapsed = 0
+                        val nextB = activeIntervals[currentBlockIdx]
+                        nextBlockTitle = nextB.title
+                        nextBlockIdx = currentBlockIdx + 1
+                        nextBlockRem = nextB.durationSec
+                        playChime()
+                        setTargetSpeed(applicationContext, nextB.speedKmh)
+                    } else {
+                        nextBlockRem = rem
+                    }
+                }
+
+                if (st.demoMode) {
+                    nextSpeed = if (st.targetSpeedKmh > 0.0) st.targetSpeedKmh else 6.0
+                    nextDist = st.distanceKm + (nextSpeed / 3600.0)
+                    nextSteps = st.steps + (if (nextSpeed >= 6.0) 3 else 2)
+                    nextCal = (nextDist * 62.0).roundToInt()
+                    if (!st.hrConnected) {
+                        nextHr = 118 + ((nextElapsed % 8).toInt())
+                        recordHrSample(nextHr)
+                    }
+                    speedSum += nextSpeed
+                    speedCount++
+                    if (nextSpeed > maxSpeedObserved) maxSpeedObserved = nextSpeed
+                }
+
+                var reached = st.goalReached
+                val goal = st.activeGoal
+                if (goal != null && !reached) {
+                    val progress = when (goal.type) {
+                        com.lokeepace.app.model.GoalType.TIME -> nextElapsed / 60.0
+                        com.lokeepace.app.model.GoalType.DISTANCE -> nextDist
+                        com.lokeepace.app.model.GoalType.CALORIES -> nextCal.toDouble()
+                        com.lokeepace.app.model.GoalType.STEPS -> nextSteps.toDouble()
+                    }
+                    if (progress >= goal.targetValue) {
+                        reached = true
+                        playChime()
+                        CrashLogger.event("GOAL", "Цель достигнута: ${goal.type.label} ${goal.targetValue}")
+                        if (goal.autoSlowdownOnFinish && !st.demoMode && st.treadmillConnected) {
+                            setTargetSpeed(applicationContext, 1.0)
+                        }
+                    }
+                }
+
+                val updated = st.copy(
+                    elapsedSeconds = nextElapsed,
+                    speedKmh = nextSpeed,
+                    distanceKm = nextDist,
+                    steps = nextSteps,
+                    caloriesKcal = nextCal,
+                    heartRateBpm = nextHr,
+                    goalReached = reached,
+                    activeBlockTitle = nextBlockTitle,
+                    activeBlockIndex = nextBlockIdx,
+                    activeBlockRemainingSec = nextBlockRem
+                )
+                _workoutState.value = updated
+                maybePushNotification(updated, force = reached && !st.goalReached)
+            }
+        }
+    }
+
+    private fun playChime() {
+        runCatching {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+            scope.launch {
+                delay(300L)
+                tg.release()
+            }
+        }
+    }
+
+    private fun togglePauseResume() {
+        val current = _workoutState.value
+        val next = when (current.phase) {
+            WorkoutPhase.RUNNING -> WorkoutPhase.PAUSED
+            WorkoutPhase.PAUSED -> WorkoutPhase.RUNNING
+            WorkoutPhase.IDLE -> return
+        }
+        val updated = current.copy(phase = next)
+        _workoutState.value = updated
+        if (!current.demoMode && current.treadmillConnected) {
+            val ble = ensureBle(applicationContext)
+            if (next == WorkoutPhase.PAUSED) ble.sendPause() else ble.sendStartOrResume()
+        }
+        maybePushNotification(updated, force = true)
+        CrashLogger.event("WORKOUT", "Фаза: $next")
+    }
+
+    private fun stopWorkoutSession() {
+        tickerJob?.cancel()
+        val snapshot = _workoutState.value
+        val endInstant = Instant.now()
+        val hrSnapshot = synchronized(hrSamplesLock) { hrSamplesBuffer.toList() }
+
+        if (!snapshot.demoMode && snapshot.treadmillConnected) {
+            ensureBle(applicationContext).sendStop()
+        }
+
+        scope.launch {
+            val resultMsg: String = if (snapshot.elapsedSeconds < 5) {
+                "Тренировка слишком короткая (<5 с)"
+            } else {
+                val avgSpeed = if (speedCount > 0) speedSum / speedCount else snapshot.speedKmh
+                val avgHr = if (hrCount > 0) hrSum / hrCount else snapshot.heartRateBpm
+                val hcRes = healthManager.writeWorkout(
+                    state = snapshot,
+                    hrSamples = hrSnapshot,
+                    startTime = startInstant,
+                    endTime = endInstant,
+                    writeEnabledByUser = prefs.isHealthConnectWriteEnabled()
+                )
+                val hcMessage = hcRes.fold(
+                    onSuccess = { it },
+                    onFailure = {
+                        val msg = it.message ?: "нужны разрешения"
+                        if (msg.startsWith("Health Connect")) msg else "Health Connect: $msg"
+                    }
+                )
+                val syncTag = when {
+                    snapshot.demoMode -> "SKIPPED_DEMO"
+                    !prefs.isHealthConnectWriteEnabled() -> "DISABLED"
+                    hcRes.isSuccess -> "SYNCED"
+                    else -> "FAILED"
+                }
+                runCatching {
+                    ensureDb(applicationContext).insertSession(
+                        WorkoutSessionRecord(
+                            id = UUID.randomUUID().toString(),
+                            isDemo = snapshot.demoMode,
+                            title = snapshot.title,
+                            startedAtEpochMs = startInstant.toEpochMilli(),
+                            durationSec = snapshot.elapsedSeconds,
+                            distanceKm = snapshot.distanceKm,
+                            steps = snapshot.steps,
+                            caloriesKcal = snapshot.caloriesKcal,
+                            avgSpeedKmh = avgSpeed,
+                            maxSpeedKmh = maxSpeedObserved,
+                            avgHeartRateBpm = avgHr,
+                            maxHeartRateBpm = maxHrObserved,
+                            protocolLabel = if (snapshot.demoMode) "DEMO" else snapshot.protocolLabel,
+                            hcSyncState = syncTag
+                        )
+                    )
+                }.onFailure { CrashLogger.logError("DB", "Не удалось сохранить сессию", it) }
+                hcMessage
+            }
+
+            _workoutState.update {
+                it.copy(
+                    phase = WorkoutPhase.IDLE,
+                    demoMode = false,
+                    elapsedSeconds = 0L,
+                    speedKmh = 0.0,
+                    activeGoal = null,
+                    goalReached = false,
+                    activeBlockTitle = null,
+                    activeBlockIndex = 0,
+                    activeBlockTotal = 0,
+                    activeBlockRemainingSec = 0,
+                    lastHealthSyncMessage = resultMsg
+                )
+            }
+            CrashLogger.event("WORKOUT", "Стоп: $resultMsg")
+            if (isForegroundActive) {
+                ServiceCompat.stopForeground(this@WorkoutForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                isForegroundActive = false
+            }
+            stopSelf()
+        }
+    }
+
+    /** Hard LTPO & ColorOS SystemUI throttle: >= 5s screen ON, >= 20s AOD/screen OFF. */
+    private fun maybePushNotification(state: WorkoutState, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val screenOn = powerManager.isInteractive
+        val minIntervalMs = if (screenOn) 5_000L else 20_000L
+        if (!force && (now - lastNotifyMs) < minIntervalMs) return
+        lastNotifyMs = now
+        runCatching { notificationManager.notify(NOTIFICATION_ID, buildLiveNotification(state)) }
+    }
+
+    private fun statusDot(h: LinkHealth): String = when (h) {
+        LinkHealth.CONNECTED -> "🟢"
+        LinkHealth.STALE, LinkHealth.RECONNECTING, LinkHealth.CONNECTING -> "🟡"
+        LinkHealth.LOST -> "🔴"
+        LinkHealth.DEMO -> "🔵"
+        LinkHealth.DISCONNECTED -> "⚪"
+    }
+
+    private fun buildLiveNotification(state: WorkoutState): Notification {
+        val speedText = if (state.speedKmh > 0.0) "%.1f км/ч".format(state.speedKmh) else "—"
+        val hrChip = when {
+            state.heartRateBpm > 0 -> "${state.heartRateBpm}"
+            state.speedKmh > 0 -> "%.1f".format(state.speedKmh)
+            else -> "БЕГ"
+        }
+        val tDot = if (state.demoMode) "🔵" else statusDot(state.connectionStatus.treadmill.health)
+        val hDot = if (state.demoMode && !state.hrConnected) "🔵" else statusDot(state.connectionStatus.heartRate.health)
+        val distText = "%.2f км".format(state.distanceKm)
+        val modeLabel = if (state.demoMode) "ДЕМО" else state.title
+        val statusText = "$modeLabel · $distText · ${state.steps} шаг. · $tDot $hDot"
+
+        val pauseLabel = if (state.phase == WorkoutPhase.PAUSED) "Далее" else "Пауза"
+        // Correct chronometer base across pauses!
+        val chronometerBaseMs = System.currentTimeMillis() - (state.elapsedSeconds * 1000L)
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            runCatching {
+                val maxProgress = (state.targetMinutes * 60).coerceAtLeast(1)
+                val currentProgress = state.elapsedSeconds.toInt().coerceIn(0, maxProgress)
+                val progressStyle = Notification.ProgressStyle()
+                    .setStyledByProgress(false)
+                    .setProgress(currentProgress)
+                    .setProgressTrackerIcon(cachedTrackerIcon)
+                    .setProgressSegments(
+                        listOf(
+                            Notification.ProgressStyle.Segment(maxProgress / 3).setColor(0xFF03E177.toInt()),
+                            Notification.ProgressStyle.Segment(maxProgress / 3).setColor(0xFF4BA5FB.toInt()),
+                            Notification.ProgressStyle.Segment(maxProgress - 2 * (maxProgress / 3)).setColor(0xFFFD697B.toInt())
+                        )
+                    )
+                    .setProgressPoints(
+                        listOf(
+                            Notification.ProgressStyle.Point(maxProgress / 3).setColor(0xFF5AF7A8.toInt()),
+                            Notification.ProgressStyle.Point(2 * maxProgress / 3).setColor(0xFF4BA5FB.toInt())
+                        )
+                    )
+
+                val extras = Bundle().apply {
+                    putBoolean("android.requestPromotedOngoing", true)
+                }
+
+                return Notification.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_lokeepace)
+                    .setContentTitle("LoKeePace · $speedText")
+                    .setContentText(statusText)
+                    .setShortCriticalText(hrChip.take(6))
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(true)
+                    .setUsesChronometer(state.phase == WorkoutPhase.RUNNING)
+                    .setWhen(chronometerBaseMs)
+                    .setContentIntent(cachedOpenIntent)
+                    .setStyle(progressStyle)
+                    .addAction(Notification.Action.Builder(null, pauseLabel, cachedPauseIntent).build())
+                    .addAction(Notification.Action.Builder(null, "Стоп", cachedStopIntent).build())
+                    .addExtras(extras)
+                    .build()
+            }.onFailure {
+                CrashLogger.event("FGS", "ProgressStyle fallback: ${it.message}")
+            }
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_lokeepace)
+            .setContentTitle("LoKeePace · $speedText")
+            .setContentText(statusText)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(true)
+            .setUsesChronometer(state.phase == WorkoutPhase.RUNNING)
+            .setWhen(chronometerBaseMs)
+            .setContentIntent(cachedOpenIntent)
+            .addAction(0, pauseLabel, cachedPauseIntent)
+            .addAction(0, "Стоп", cachedStopIntent)
+            .build()
     }
 }

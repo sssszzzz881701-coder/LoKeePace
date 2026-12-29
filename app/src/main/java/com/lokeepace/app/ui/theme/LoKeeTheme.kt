@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lokeepace.app.model.LinkHealth
 
 object LoKeeColors {
     val BgOled = Color(0xFF050709)
@@ -57,6 +58,25 @@ object LoKeeColors {
     val TextPrimary = Color(0xFFF5F7F8)
     val TextSecondary = Color(0xFF8E959C)
     val TrackDark = Color(0xFF2B3035)
+
+    // WCAG AA dark-ink tokens for bright pills/buttons
+    val OnMint = Color(0xFF041A0D)
+    val OnRose = Color(0xFF23060A)
+    val OnSky = Color(0xFF04141F)
+    val OnCoral = Color(0xFF1F0802)
+
+    // Connection status indicator colors
+    val StatusLive = Color(0xFF03E177)
+    val StatusStale = Color(0xFFFFA253)
+    val StatusLost = Color(0xFFFD697B)
+    val StatusOff = Color(0xFF6B7278)
+}
+
+fun linkHealthColor(health: LinkHealth): Color = when (health) {
+    LinkHealth.CONNECTED, LinkHealth.DEMO -> LoKeeColors.StatusLive
+    LinkHealth.CONNECTING, LinkHealth.STALE, LinkHealth.RECONNECTING -> LoKeeColors.StatusStale
+    LinkHealth.LOST -> LoKeeColors.StatusLost
+    LinkHealth.DISCONNECTED -> LoKeeColors.StatusOff
 }
 
 fun Modifier.oledAmbientBackdrop(
@@ -108,9 +128,9 @@ fun Modifier.luminousBorder(
 
 private val LoKeeColorScheme = darkColorScheme(
     primary = LoKeeColors.Mint,
-    onPrimary = LoKeeColors.MintInk,
+    onPrimary = LoKeeColors.OnMint,
     secondary = LoKeeColors.Cyan,
-    onSecondary = Color(0xFF04141F),
+    onSecondary = LoKeeColors.OnSky,
     tertiary = LoKeeColors.Violet,
     background = LoKeeColors.BgOled,
     onBackground = LoKeeColors.TextPrimary,

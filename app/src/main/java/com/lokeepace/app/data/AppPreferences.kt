@@ -2,7 +2,9 @@ package com.lokeepace.app.data
 
 import android.content.Context
 import com.lokeepace.app.model.AppIconStyle
+import com.lokeepace.app.model.GoalType
 import com.lokeepace.app.model.NavCapsuleStyle
+import com.lokeepace.app.model.TreadmillSpeedMode
 
 class AppPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("lokeepace_prefs", Context.MODE_PRIVATE)
@@ -14,6 +16,19 @@ class AppPreferences(context: Context) {
 
     fun setIconStyle(style: AppIconStyle) {
         prefs.edit().putString("icon_style", style.name).apply()
+    }
+
+    fun getPendingIconStyle(): AppIconStyle? {
+        val raw = prefs.getString("pending_icon_style", null) ?: return null
+        return AppIconStyle.entries.firstOrNull { it.name == raw }
+    }
+
+    fun setPendingIconStyle(style: AppIconStyle?) {
+        if (style == null) {
+            prefs.edit().remove("pending_icon_style").apply()
+        } else {
+            prefs.edit().putString("pending_icon_style", style.name).apply()
+        }
     }
 
     fun getSplashStyle(): AppIconStyle {
@@ -39,4 +54,54 @@ class AppPreferences(context: Context) {
     fun setNavCapsuleStyle(style: NavCapsuleStyle) {
         prefs.edit().putString("nav_style", style.name).apply()
     }
+
+    /** Zero-Write Guard: OFF by default until Sergey explicitly enables Health Connect write. */
+    fun isHealthConnectWriteEnabled(): Boolean = prefs.getBoolean("hc_write_enabled", false)
+
+    fun setHealthConnectWriteEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("hc_write_enabled", enabled).apply()
+    }
+
+    fun isBlePacketLoggerEnabled(): Boolean = prefs.getBoolean("ble_packet_logger", false)
+
+    fun setBlePacketLoggerEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("ble_packet_logger", enabled).apply()
+    }
+
+    fun getTreadmillSpeedMode(): TreadmillSpeedMode {
+        val raw = prefs.getString("speed_mode", TreadmillSpeedMode.RUNNING_1_14.name)
+        return TreadmillSpeedMode.entries.firstOrNull { it.name == raw } ?: TreadmillSpeedMode.RUNNING_1_14
+    }
+
+    fun setTreadmillSpeedMode(mode: TreadmillSpeedMode) {
+        prefs.edit().putString("speed_mode", mode.name).apply()
+    }
+
+    fun getLastGoalType(): GoalType {
+        val raw = prefs.getString("last_goal_type", GoalType.TIME.name)
+        return GoalType.entries.firstOrNull { it.name == raw } ?: GoalType.TIME
+    }
+
+    fun getLastGoalValue(): Double = prefs.getFloat("last_goal_value", 20f).toDouble()
+
+    fun setLastGoal(type: GoalType, value: Double) {
+        prefs.edit()
+            .putString("last_goal_type", type.name)
+            .putFloat("last_goal_value", value.toFloat())
+            .apply()
+    }
+
+    fun isAutoSlowdownOnGoal(): Boolean = prefs.getBoolean("auto_slowdown_goal", true)
+
+    fun setAutoSlowdownOnGoal(enabled: Boolean) {
+        prefs.edit().putBoolean("auto_slowdown_goal", enabled).apply()
+    }
+
+    fun getLubricationResetEpochMs(): Long = prefs.getLong("lube_reset_ms", 0L)
+
+    fun markLubricatedNow() {
+        prefs.edit().putLong("lube_reset_ms", System.currentTimeMillis()).apply()
+    }
+
+    fun getDailyKcalGoal(): Int = prefs.getInt("daily_kcal_goal", 500)
 }

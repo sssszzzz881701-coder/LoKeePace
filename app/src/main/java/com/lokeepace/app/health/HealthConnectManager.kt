@@ -11,15 +11,21 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
 import androidx.health.connect.client.units.Velocity
+import com.lokeepace.app.model.WeeklyDayPoint
 import com.lokeepace.app.model.WorkoutState
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
+import java.time.Period
 import java.time.ZoneOffset
 
 class HealthConnectManager(private val context: Context) {
-    val permissions = setOf(
+    val writePermissions = setOf(
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),
         HealthPermission.getWritePermission(StepsRecord::class),
         HealthPermission.getWritePermission(DistanceRecord::class),
@@ -28,26 +34,89 @@ class HealthConnectManager(private val context: Context) {
         HealthPermission.getWritePermission(HeartRateRecord::class)
     )
 
+    val readPermissions = setOf(
+        HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+        HealthPermission.getReadPermission(StepsRecord::class),
+        HealthPermission.getReadPermission(DistanceRecord::class),
+        HealthPermission.getReadPermission(SpeedRecord::class),
+        HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
+        HealthPermission.getReadPermission(HeartRateRecord::class)
+    )
+
+    val permissions = writePermissions + readPermissions
+
     fun isAvailable(): Boolean =
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
 
-    suspend fun hasAllPermissions(): Boolean {
+    suspend fun hasWritePermissions(): Boolean {
         if (!isAvailable()) return false
         val client = HealthConnectClient.getOrCreate(context)
         val granted = client.permissionController.getGrantedPermissions()
-        return granted.containsAll(permissions)
+        return granted.containsAll(writePermissions)
     }
+
+    suspend fun hasReadPermissions(): Boolean {
+        if (!isAvailable()) return false
+        val client = HealthConnectClient.getOrCreate(context)
+        val granted = client.permissionController.getGrantedPermissions()
+        return granted.containsAll(readPermissions)
+    }
+
+    suspend fun hasAllPermissions(): Boolean = hasWritePermissions() && hasReadPermissions()
+
+    suspend fun readCurrentWeekTotals(): List<WeeklyDayPoint>? = runCatching {
+        if (!isAvailable() || !hasReadPermissions()) return@runCatching null
+        val client = HealthConnectClient.getOrCreate(context)
+        val today = LocalDate.now()
+        val monday = today.with(DayOfWeek.MONDAY)
+        val labels = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+
+        val response = client.aggregateGroupByPeriod(
+            AggregateGroupByPeriodRequest(
+                metrics = setOf(
+                    TotalCaloriesBurnedRecord.ENERGY_TOTAL,
+                    StepsRecord.COUNT_TOTAL,
+                    DistanceRecord.DISTANCE_TOTAL
+                ),
+                timeRangeFilter = TimeRangeFilter.between(
+                    monday.atStartOfDay(),
+                    monday.plusDays(7).atStartOfDay()
+                ),
+                timeRangeSlicer = Period.ofDays(1)
+            )
+        )
+        val byDate = response.associateBy { it.startTime.toLocalDate() }
+        (0..6).map { offset ->
+            val d = monday.plusDays(offset.toLong())
+            val bucket = byDate[d]
+            WeeklyDayPoint(
+                dayLabel = labels[offset],
+                kcal = bucket?.result?.get(TotalCaloriesBurnedRecord.ENERGY_TOTAL)?.inKilocalories?.toInt() ?: 0,
+                steps = bucket?.result?.get(StepsRecord.COUNT_TOTAL)?.toInt() ?: 0,
+                distanceKm = bucket?.result?.get(DistanceRecord.DISTANCE_TOTAL)?.inKilometers ?: 0.0,
+                minutes = 0
+            )
+        }
+    }.getOrNull()
 
     suspend fun writeWorkout(
         state: WorkoutState,
         hrSamples: List<Pair<Long, Long>>,
         startTime: Instant,
-        endTime: Instant
+        endTime: Instant,
+        writeEnabledByUser: Boolean
     ): Result<String> = runCatching {
-        if (!isAvailable()) error("Health Connect недоступен на устройстве")
+        // Hard Zero-Write Guard for DEMO mode
+        if (state.demoMode) {
+            return@runCatching "Демо завершено (в Health Connect не пишется)"
+        }
+        if (!writeEnabledByUser) {
+            return@runCatching "Сохранено локально (запись в Health Connect выключена)"
+        }
+        if (!isAvailable()) error("недоступен на устройстве")
         val client = HealthConnectClient.getOrCreate(context)
         val granted = client.permissionController.getGrantedPermissions()
-        if (!granted.containsAll(permissions)) error("Нет разрешений Health Connect")
+        if (!granted.containsAll(writePermissions)) error("нет разрешений на запись")
 
         val safeEnd = if (endTime.isAfter(startTime)) endTime else startTime.plusSeconds(1)
         val zoneOffset = ZoneOffset.systemDefault().rules.getOffset(startTime)
@@ -121,12 +190,14 @@ class HealthConnectManager(private val context: Context) {
             )
         }
         if (hrSamples.isNotEmpty()) {
+            // Downsample to <= 1 sample per 5 sec
+            val downsampled = hrSamples.filterIndexed { idx, _ -> idx % 5 == 0 || idx == hrSamples.lastIndex }
             records += HeartRateRecord(
                 startTime = startTime,
                 startZoneOffset = zoneOffset,
                 endTime = safeEnd,
                 endZoneOffset = zoneOffset,
-                samples = hrSamples.map { (epochMs, bpm) ->
+                samples = downsampled.map { (epochMs, bpm) ->
                     HeartRateRecord.Sample(
                         time = Instant.ofEpochMilli(epochMs),
                         beatsPerMinute = bpm
