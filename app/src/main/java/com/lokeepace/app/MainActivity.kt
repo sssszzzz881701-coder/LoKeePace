@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
                 WorkoutForegroundService.prepareIntervals(emptyList())
                 WorkoutForegroundService.prepareGoal(WorkoutGoal(type, target, slowdown))
                 showGoalSheet = false
-                val mins = if (type == GoalType.TIME_MIN) target.toInt().coerceAtLeast(1) else 30
+                val mins = if (type == GoalType.TIME) target.toInt().coerceAtLeast(1) else 30
                 startWorkoutWithTarget(demo, mins)
             },
             onDismiss = { showGoalSheet = false }
@@ -319,9 +319,9 @@ class MainActivity : ComponentActivity() {
             presets = HomeContentCatalog.walkingPresets,
             onSelect = { preset ->
                 WorkoutForegroundService.prepareGoal(null)
-                WorkoutForegroundService.prepareIntervals(preset.blocks)
+                WorkoutForegroundService.prepareIntervals(preset.flattenedBlocks())
                 showWalkingSheet = false
-                val mins = (preset.blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
+                val mins = (preset.totalSeconds / 60).coerceAtLeast(1)
                 startWorkoutWithTarget(!workoutState.treadmillConnected, mins)
             },
             onDismiss = { showWalkingSheet = false }
@@ -440,8 +440,8 @@ class MainActivity : ComponentActivity() {
                             onSaveAndStart = { preset, demo ->
                                 db.saveCustomPreset(preset)
                                 WorkoutForegroundService.prepareGoal(null)
-                                WorkoutForegroundService.prepareIntervals(preset.blocks)
-                                val mins = (preset.blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
+                                WorkoutForegroundService.prepareIntervals(preset.flattenedBlocks())
+                                val mins = (preset.totalSeconds / 60).coerceAtLeast(1)
                                 showCustomIntervalSheet = false
                                 startWorkoutWithTarget(demo, mins)
                             },

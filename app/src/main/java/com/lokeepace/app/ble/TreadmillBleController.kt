@@ -523,7 +523,7 @@ class TreadmillBleController(private val context: Context) {
     }
 
     fun sendTargetSpeed(kmh: Double) {
-        if (_telemetry.value.safetyKeyTripped) {
+        if (safetyKeyTripped) {
             log("SPEED blocked: safety key tripped")
             return
         }

@@ -279,7 +279,7 @@ private fun WeeklyBarChartCard(
         if (idx == 6) WeeklyDayPoint(lbl, todayKcal, todaySteps, 0.0, todayMin)
         else WeeklyDayPoint(lbl, 0, 0, 0.0, 0)
     }
-    val days = effectiveWeek.map { it.label }
+    val days = effectiveWeek.map { it.dayLabel }
     val todayIdx = (java.time.LocalDate.now().dayOfWeek.value - 1).coerceIn(0, 6)
     var selectedDayIndex by remember { mutableIntStateOf(todayIdx) }
     val goalVal = when (selectedMode) {

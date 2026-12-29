@@ -712,7 +712,7 @@ fun CustomIntervalSheet(
     speedMode: TreadmillSpeedMode,
     savedPresets: List<CustomWorkoutPreset> = emptyList(),
     onSaveAndStart: (CustomWorkoutPreset, Boolean) -> Unit,
-    onDeletePreset: (Long) -> Unit = {},
+    onDeletePreset: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var name by remember { mutableStateOf("Мои интервалы") }
@@ -821,8 +821,7 @@ fun CustomIntervalSheet(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        val expanded = List(repeats) { blocks }.flatten()
-                        onSaveAndStart(CustomWorkoutPreset(0L, name.ifBlank { "Мои интервалы" }, expanded, repeats), true)
+                        onSaveAndStart(CustomWorkoutPreset(java.util.UUID.randomUUID().toString(), name.ifBlank { "Мои интервалы" }, speedMode, blocks, repeats), true)
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated, contentColor = LoKeeColors.Amber)
@@ -831,8 +830,7 @@ fun CustomIntervalSheet(
                 }
                 Button(
                     onClick = {
-                        val expanded = List(repeats) { blocks }.flatten()
-                        onSaveAndStart(CustomWorkoutPreset(0L, name.ifBlank { "Мои интервалы" }, expanded, repeats), false)
+                        onSaveAndStart(CustomWorkoutPreset(java.util.UUID.randomUUID().toString(), name.ifBlank { "Мои интервалы" }, speedMode, blocks, repeats), false)
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.Mint, contentColor = LoKeeColors.MintInk)

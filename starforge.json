@@ -2,6 +2,6 @@
   "name": "LoKeePace",
   "repo": "LoKeePace",
   "mode": "overlay",
-  "version": "0.2.2 (2007-2912)",
+  "version": "0.2.2 (2224-2912)",
   "workflow": ".github/workflows/build.yml"
 }

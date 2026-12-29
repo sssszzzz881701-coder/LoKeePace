@@ -126,7 +126,10 @@ class HealthConnectManager(private val context: Context) {
             clientRecordId = sessionKey
         )
 
-        val effectiveSpeedKmh = if (state.avgSpeedKmh > 0.0) state.avgSpeedKmh else state.speedKmh
+        val computedAvgSpeedKmh = if (state.elapsedSeconds > 0L && state.distanceKm > 0.0) {
+            state.distanceKm / (state.elapsedSeconds / 3600.0)
+        } else 0.0
+        val effectiveSpeedKmh = if (computedAvgSpeedKmh > 0.0) computedAvgSpeedKmh else state.speedKmh
         val exerciseType = if (effectiveSpeedKmh >= 6.2) {
             ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL
         } else {
