@@ -2,15 +2,26 @@ package com.lokeepace.app.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -20,189 +31,156 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.lokeepace.app.model.AppIconStyle
 import com.lokeepace.app.ui.theme.LoKeeColors
+import kotlinx.coroutines.delay
 
 @Composable
-fun AnimatedBrandLogo(
+fun LoKeeIconMark(
     style: AppIconStyle,
-    size: Dp = 84.dp,
-    powerSaveMode: Boolean = false,
-    playOnce: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    animated: Boolean = false,
+    powerSaveMode: Boolean = false
 ) {
-    val progress = remember(style) { Animatable(if (powerSaveMode || !playOnce) 1f else 0f) }
-    LaunchedEffect(style, powerSaveMode, playOnce) {
-        if (powerSaveMode || !playOnce) {
-            progress.snapTo(1f)
-        } else {
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(durationMillis = 850, easing = FastOutSlowInEasing))
-        }
+    val pulseProvider: () -> Float = if (animated && !powerSaveMode) {
+        val infinite = rememberInfiniteTransition(label = "iconPulse")
+        val anim = infinite.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+            label = "pulse"
+        )
+        val provider: () -> Float = { anim.value }
+        provider
+    } else {
+        { 1f }
     }
-    val p = progress.value
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val cx = w / 2f
-        val cy = h / 2f
-        val s = 0.85f + 0.15f * p
-        scale(s, s, Offset(cx, cy)) {
-            drawRoundRect(
-                color = Color(0xFF0E1412),
-                size = this.size,
-                cornerRadius = CornerRadius(w * 0.28f, w * 0.28f)
-            )
-            when (style) {
-                AppIconStyle.TRACK_PULSE -> {
-                    val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    val path = Path().apply {
-                        moveTo(w * 0.16f, h * 0.62f)
-                        lineTo(w * 0.34f, h * 0.62f)
-                        lineTo(w * 0.44f, h * 0.30f)
-                        lineTo(w * 0.56f, h * 0.72f)
-                        lineTo(w * 0.66f, h * 0.48f)
-                        lineTo(w * 0.84f, h * 0.48f)
-                    }
-                    drawPath(
-                        path = path,
-                        brush = Brush.linearGradient(listOf(LoKeeColors.Mint, LoKeeColors.Cyan)),
-                        style = stroke,
-                        alpha = p
-                    )
-                }
-                AppIconStyle.RUNNER_PULSE -> {
-                    drawCircle(
-                        color = LoKeeColors.Mint.copy(alpha = 0.22f * p),
-                        radius = w * 0.34f,
-                        center = Offset(cx, cy)
-                    )
-                    drawCircle(
-                        color = LoKeeColors.Mint,
-                        radius = w * 0.11f,
-                        center = Offset(w * 0.56f, h * 0.28f),
-                        alpha = p
-                    )
-                    val body = Path().apply {
-                        moveTo(w * 0.30f, h * 0.56f)
-                        lineTo(w * 0.50f, h * 0.44f)
-                        lineTo(w * 0.66f, h * 0.54f)
-                        moveTo(w * 0.50f, h * 0.44f)
-                        lineTo(w * 0.44f, h * 0.66f)
-                        lineTo(w * 0.30f, h * 0.78f)
-                        moveTo(w * 0.44f, h * 0.66f)
-                        lineTo(w * 0.66f, h * 0.76f)
-                    }
-                    drawPath(
-                        body,
-                        color = LoKeeColors.MintBright,
-                        style = Stroke(w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        alpha = p
-                    )
-                }
-                AppIconStyle.KINETIC_TRACK -> {
-                    for (i in 0..2) {
-                        val y = h * (0.30f + i * 0.20f)
-                        val len = w * (0.68f - i * 0.10f) * p
-                        drawLine(
-                            brush = Brush.horizontalGradient(listOf(LoKeeColors.Mint, LoKeeColors.Sky)),
-                            start = Offset(w * 0.16f, y),
-                            end = Offset(w * 0.16f + len, y),
-                            strokeWidth = w * 0.09f,
-                            cap = StrokeCap.Round
-                        )
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val w = this.size.width
+                val h = this.size.height
+                val grad = Brush.linearGradient(
+                    colors = listOf(LoKeeColors.Mint, LoKeeColors.Cyan),
+                    start = Offset(0f, h * 0.5f),
+                    end = Offset(w, h * 0.5f)
+                )
+                val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val path = Path()
+                val path2 = Path()
+                onDrawBehind {
+                    val pulse = pulseProvider()
+                    path.rewind()
+                    path2.rewind()
+                    when (style) {
+                        AppIconStyle.TRACK_PULSE -> {
+                            drawRoundRect(
+                                brush = grad,
+                                topLeft = Offset(w * 0.14f, h * 0.24f),
+                                size = Size(w * 0.72f, h * 0.52f),
+                                cornerRadius = CornerRadius(h * 0.26f, h * 0.26f),
+                                style = stroke
+                            )
+                            path.moveTo(w * 0.22f, h * 0.52f)
+                            path.lineTo(w * 0.37f, h * 0.52f)
+                            path.lineTo(w * 0.44f, h * (0.52f - 0.19f * pulse))
+                            path.lineTo(w * 0.53f, h * (0.52f + 0.15f * pulse))
+                            path.lineTo(w * 0.61f, h * (0.52f - 0.08f * pulse))
+                            path.lineTo(w * 0.78f, h * 0.52f)
+                            drawPath(path, brush = grad, style = stroke)
+                        }
+                        AppIconStyle.KINETIC_TRACK -> {
+                            path.moveTo(w * 0.16f, h * 0.64f)
+                            path.quadraticTo(w * 0.44f, h * 0.18f, w * 0.80f, h * 0.36f)
+                            drawPath(path, brush = grad, style = stroke)
+                            path2.moveTo(w * 0.22f, h * 0.78f)
+                            path2.quadraticTo(w * 0.50f, h * 0.34f, w * 0.84f, h * 0.52f)
+                            drawPath(path2, brush = grad, style = stroke)
+                            drawCircle(color = LoKeeColors.Mint, radius = w * 0.06f * pulse, center = Offset(w * 0.80f, h * 0.36f))
+                        }
+                        AppIconStyle.RUNNER_PULSE -> {
+                            drawCircle(color = LoKeeColors.Cyan, radius = w * 0.085f, center = Offset(w * 0.60f, h * 0.24f))
+                            path.moveTo(w * 0.42f, h * 0.44f)
+                            path.lineTo(w * 0.56f, h * 0.38f)
+                            path.lineTo(w * 0.72f, h * 0.45f)
+                            path.moveTo(w * 0.55f, h * 0.39f)
+                            path.lineTo(w * 0.48f, h * 0.58f)
+                            path.lineTo(w * 0.34f, h * 0.72f)
+                            path.moveTo(w * 0.49f, h * 0.56f)
+                            path.lineTo(w * 0.66f, h * 0.66f)
+                            path.lineTo(w * 0.74f, h * 0.76f)
+                            drawPath(path, brush = grad, style = stroke)
+                            path2.moveTo(w * 0.16f, h * 0.82f)
+                            path2.quadraticTo(w * 0.50f, h * (0.72f - 0.04f * pulse), w * 0.84f, h * 0.82f)
+                            drawPath(path2, brush = grad, style = stroke)
+                        }
                     }
                 }
             }
-        }
-    }
+    )
 }
 
-/**
- * 6 LTPO-safe one-shot + tap-spring animated icons for Library tiles.
- * Zero infinite loops: animates once on entry or when tapTrigger increments.
- */
 @Composable
-fun LibraryMotionIcon(
-    kind: String,
-    accent: Color,
-    tapTrigger: Int,
-    powerSaveMode: Boolean,
-    modifier: Modifier = Modifier
+fun LaunchSplashOverlay(
+    style: AppIconStyle,
+    powerSaveMode: Boolean = false,
+    onFinished: () -> Unit
 ) {
-    val scaleAnim = remember { Animatable(if (powerSaveMode) 1f else 0.86f) }
-    LaunchedEffect(tapTrigger, powerSaveMode) {
-        if (powerSaveMode) {
-            scaleAnim.snapTo(1f)
-        } else {
-            scaleAnim.snapTo(0.84f)
-            scaleAnim.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
-        }
+    val scale = remember { Animatable(0.72f) }
+    val alpha = remember { Animatable(0f) }
+
+    LaunchedEffect(style) {
+        alpha.animateTo(1f, tween(220))
+        scale.animateTo(1.04f, tween(420, easing = FastOutSlowInEasing))
+        scale.animateTo(1f, tween(180))
+        delay(550)
+        alpha.animateTo(0f, tween(240))
+        onFinished()
     }
-    val s = scaleAnim.value
-    Canvas(modifier = modifier.size(34.dp)) {
-        val w = size.width
-        val h = size.height
-        scale(s, s, Offset(w / 2f, h / 2f)) {
-            val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            when (kind) {
-                "learn" -> {
-                    // Open book / play badge
-                    drawRoundRect(accent.copy(alpha = 0.18f), Offset(0f, 0f), Size(w, h), CornerRadius(w * 0.3f, w * 0.3f))
-                    val p = Path().apply {
-                        moveTo(w * 0.36f, h * 0.28f)
-                        lineTo(w * 0.72f, h * 0.50f)
-                        lineTo(w * 0.36f, h * 0.72f)
-                        close()
-                    }
-                    drawPath(p, color = accent)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { this.alpha = alpha.value }
+            .background(LoKeeColors.BgPureBlack),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            LoKeeIconMark(
+                style = style,
+                size = 96.dp,
+                animated = true,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
                 }
-                "walks" -> {
-                    // Dual cadence bars
-                    drawRoundRect(accent.copy(alpha = 0.18f), Offset(0f, 0f), Size(w, h), CornerRadius(w * 0.3f, w * 0.3f))
-                    drawLine(accent, Offset(w * 0.26f, h * 0.62f), Offset(w * 0.44f, h * 0.38f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
-                    drawLine(accent, Offset(w * 0.54f, h * 0.68f), Offset(w * 0.74f, h * 0.32f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
-                }
-                "coach" -> {
-                    // Pulse ring
-                    drawRoundRect(accent.copy(alpha = 0.18f), Offset(0f, 0f), Size(w, h), CornerRadius(w * 0.3f, w * 0.3f))
-                    drawCircle(accent, radius = w * 0.24f, style = stroke)
-                    drawCircle(accent, radius = w * 0.09f)
-                }
-                "music" -> {
-                    // Equalizer bars
-                    drawRoundRect(accent.copy(alpha = 0.18f), Offset(0f, 0f), Size(w, h), CornerRadius(w * 0.3f, w * 0.3f))
-                    drawLine(accent, Offset(w * 0.30f, h * 0.66f), Offset(w * 0.30f, h * 0.42f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                    drawLine(accent, Offset(w * 0.50f, h * 0.70f), Offset(w * 0.50f, h * 0.28f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                    drawLine(accent, Offset(w * 0.70f, h * 0.62f), Offset(w * 0.70f, h * 0.38f), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                }
-                "routes" -> {
-                    // S-curve route
-                    drawRoundRect(accent.copy(alpha = 0.18f), Offset(0f, 0f), Size(w, h), CornerRadius(w * 0.3f, w * 0.3f))
-                    val route = Path().apply {
-                        moveTo(w * 0.26f, h * 0.70f)
-                        cubicTo(w * 0.26f, h * 0.44f, w * 0.74f, h * 0.56f, w * 0.74f, h * 0.30f)
-                    }
-                    drawPath(route, color = accent, style = stroke)
-                    drawCircle(accent, radius = w * 0.07f, center = Offset(w * 0.26f, h * 0.70f))
-                    drawCircle(accent, radius = w * 0.07f, center = Offset(w * 0.74f, h * 0.30f))
-                }
-                else -> {
-                    // FAQ / tips spark
-                    drawRoundRect(accent.copy(alpha = 0.18f), Offset(0f, 0f), Size(w, h), CornerRadius(w * 0.3f, w * 0.3f))
-                    drawLine(accent, Offset(w * 0.50f, h * 0.24f), Offset(w * 0.50f, h * 0.56f), strokeWidth = w * 0.11f, cap = StrokeCap.Round)
-                    drawCircle(accent, radius = w * 0.07f, center = Offset(w * 0.50f, h * 0.72f))
-                }
-            }
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "LoKeePace",
+                color = LoKeeColors.TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = style.title,
+                color = LoKeeColors.Mint,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }

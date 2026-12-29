@@ -128,9 +128,9 @@ fun Modifier.luminousBorder(
 
 private val LoKeeColorScheme = darkColorScheme(
     primary = LoKeeColors.Mint,
-    onPrimary = LoKeeColors.OnMint,
+    onPrimary = LoKeeColors.MintInk,
     secondary = LoKeeColors.Cyan,
-    onSecondary = LoKeeColors.OnSky,
+    onSecondary = Color(0xFF04141F),
     tertiary = LoKeeColors.Violet,
     background = LoKeeColors.BgOled,
     onBackground = LoKeeColors.TextPrimary,

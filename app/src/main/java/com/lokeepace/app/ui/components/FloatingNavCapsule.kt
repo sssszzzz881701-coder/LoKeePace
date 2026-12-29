@@ -1,17 +1,30 @@
 package com.lokeepace.app.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -21,8 +34,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,89 +51,113 @@ import com.lokeepace.app.ui.theme.luminousBorder
 @Composable
 fun FloatingNavCapsule(
     selectedTab: AppTab,
-    navStyle: NavCapsuleStyle,
-    powerSaveMode: Boolean,
+    capsuleStyle: NavCapsuleStyle,
     onSelect: (AppTab) -> Unit,
+    powerSaveMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val capsuleShape = RoundedCornerShape(29.dp)
-    val bgBrush = if (navStyle == NavCapsuleStyle.LIQUID_GLASS && !powerSaveMode) {
-        Brush.verticalGradient(
-            listOf(Color(0xE025282D), Color(0xEC16181C))
-        )
+    val shape = RoundedCornerShape(32.dp)
+    val isGlass = capsuleStyle == NavCapsuleStyle.LIQUID_GLASS && !powerSaveMode
+
+    val containerModifier = if (isGlass) {
+        Modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xD62A2D31), Color(0xE01A1D21))
+                )
+            )
+            .luminousBorder(
+                shape = shape,
+                topColor = Color(0x55FFFFFF),
+                midColor = Color(0x18FFFFFF),
+                bottomColor = Color(0x0DFFFFFF)
+            )
     } else {
-        Brush.verticalGradient(
-            listOf(Color(0xF5111316), Color(0xF50B0C0E))
-        )
+        Modifier
+            .clip(shape)
+            .background(LoKeeColors.SurfaceCard)
+            .luminousBorder(shape = shape)
     }
 
     Box(
         modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .height(64.dp)
+            .then(containerModifier)
+            .padding(4.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp)
-                .clip(capsuleShape)
-                .background(bgBrush)
-                .luminousBorder(
-                    capsuleShape,
-                    topColor = LoKeeColors.BorderTopSpecular.copy(alpha = 0.35f),
-                    midColor = LoKeeColors.BorderMid,
-                    bottomColor = LoKeeColors.BorderBottom
-                )
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            AppTab.entries.forEach { tab ->
-                val isSelected = tab == selectedTab
-                val pillColor by animateColorAsState(
-                    targetValue = if (isSelected) LoKeeColors.Mint else Color.Transparent,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "navPill"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) LoKeeColors.OnMint else LoKeeColors.TextSecondary,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "navText"
-                )
-                val icon = when (tab) {
-                    AppTab.WORKOUT -> Icons.Rounded.DirectionsRun
-                    AppTab.PLANS -> Icons.Rounded.CalendarMonth
-                    AppTab.CHALLENGES -> Icons.Rounded.EmojiEvents
-                    AppTab.STATS -> Icons.Rounded.BarChart
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(23.dp))
-                        .background(pillColor)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelect(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val slotWidth = maxWidth / AppTab.entries.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = slotWidth * selectedTab.ordinal,
+                animationSpec = spring(
+                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = 0.82f
+                ),
+                label = "navPillOffset"
+            )
+
+            // Sliding glowing active pill
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .drawBehind {
+                        if (isGlass) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(LoKeeColors.MintPill.copy(alpha = 0.32f), Color.Transparent),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = size.width * 0.72f
+                                ),
+                                radius = size.width * 0.72f
+                            )
+                        }
+                    }
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        if (selectedTab == AppTab.WORKOUT) LoKeeColors.MintSoft else LoKeeColors.MintPill
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppTab.entries.forEach { tab ->
+                    val selected = tab == selectedTab
+                    val solidMintActive = selected && tab != AppTab.WORKOUT
+                    val contentColor = when {
+                        solidMintActive -> LoKeeColors.MintInk
+                        selected -> LoKeeColors.MintBright
+                        else -> LoKeeColors.TextSecondary
+                    }
                     Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelect(tab) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = icon,
+                            imageVector = tab.icon(),
                             contentDescription = tab.title,
                             tint = contentColor,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                         Text(
                             text = tab.title,
                             color = contentColor,
-                            fontSize = 10.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -127,4 +167,11 @@ fun FloatingNavCapsule(
             }
         }
     }
+}
+
+private fun AppTab.icon(): ImageVector = when (this) {
+    AppTab.WORKOUT -> Icons.AutoMirrored.Rounded.DirectionsRun
+    AppTab.PLANS -> Icons.Rounded.CalendarMonth
+    AppTab.CHALLENGES -> Icons.Rounded.EmojiEvents
+    AppTab.STATS -> Icons.Rounded.BarChart
 }
