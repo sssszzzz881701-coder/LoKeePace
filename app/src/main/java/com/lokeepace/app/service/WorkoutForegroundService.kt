@@ -22,7 +22,6 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.lokeepace.app.MainActivity
 import com.lokeepace.app.R
-import com.lokeepace.app.audio.AudioCoachCoordinator
 import com.lokeepace.app.ble.TreadmillBleController
 import com.lokeepace.app.data.AppPreferences
 import com.lokeepace.app.data.LocalWorkoutDb
@@ -60,6 +59,8 @@ class WorkoutForegroundService : Service() {
         const val ACTION_START = "com.lokeepace.app.ACTION_START"
         const val ACTION_PAUSE_RESUME = "com.lokeepace.app.ACTION_PAUSE_RESUME"
         const val ACTION_STOP = "com.lokeepace.app.ACTION_STOP"
+        const val ACTION_SPEED_UP = "com.lokeepace.app.ACTION_SPEED_UP"
+        const val ACTION_SPEED_DOWN = "com.lokeepace.app.ACTION_SPEED_DOWN"
         const val EXTRA_DEMO = "extra_demo"
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_TARGET_MIN = "extra_target_min"
@@ -78,10 +79,6 @@ class WorkoutForegroundService : Service() {
         var workoutDb: LocalWorkoutDb? = null
             private set
 
-        @Volatile
-        var audioCoordinator: AudioCoachCoordinator? = null
-            private set
-
         fun ensureBle(context: Context): TreadmillBleController {
             return bleController ?: synchronized(this) {
                 bleController ?: TreadmillBleController(context.applicationContext).also {
@@ -97,14 +94,6 @@ class WorkoutForegroundService : Service() {
             return workoutDb ?: synchronized(this) {
                 workoutDb ?: LocalWorkoutDb(context.applicationContext).also {
                     workoutDb = it
-                }
-            }
-        }
-
-        fun ensureAudio(context: Context): AudioCoachCoordinator {
-            return audioCoordinator ?: synchronized(this) {
-                audioCoordinator ?: AudioCoachCoordinator(context.applicationContext).also {
-                    audioCoordinator = it
                 }
             }
         }
@@ -165,6 +154,8 @@ class WorkoutForegroundService : Service() {
 
     private val hrSamplesLock = Any()
     private val hrSamplesBuffer = ArrayList<Pair<Long, Long>>(256)
+    private val speedSamplesLock = Any()
+    private val speedSamplesBuffer = ArrayList<Pair<Long, Double>>(256)
     private var maxSpeedObserved = 0.0
     private var speedSum = 0.0
     private var speedCount = 0
@@ -189,7 +180,6 @@ class WorkoutForegroundService : Service() {
         prefs = AppPreferences(applicationContext)
         ensureBle(applicationContext)
         ensureDb(applicationContext)
-        ensureAudio(applicationContext)
         createChannel()
         cacheNotificationObjects()
         observeBleStreams()
@@ -252,6 +242,7 @@ class WorkoutForegroundService : Service() {
                 _workoutState.update { st ->
                     if (st.phase == WorkoutPhase.RUNNING && !st.demoMode) {
                         if (tel.speedKmh > 0.0) {
+                            recordSpeedSample(tel.speedKmh)
                             speedSum += tel.speedKmh
                             speedCount++
                             if (tel.speedKmh > maxSpeedObserved) maxSpeedObserved = tel.speedKmh
@@ -279,6 +270,14 @@ class WorkoutForegroundService : Service() {
         if (bpm > maxHrObserved) maxHrObserved = bpm
     }
 
+    private fun recordSpeedSample(kmh: Double) {
+        synchronized(speedSamplesLock) {
+            if (speedSamplesBuffer.size < 7_200) {
+                speedSamplesBuffer.add(System.currentTimeMillis() to kmh)
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
@@ -289,6 +288,14 @@ class WorkoutForegroundService : Service() {
             }
             ACTION_PAUSE_RESUME -> togglePauseResume()
             ACTION_STOP -> stopWorkoutSession()
+            ACTION_SPEED_UP -> {
+                adjustTargetSpeed(applicationContext, +0.5)
+                maybePushNotification(_workoutState.value, force = true)
+            }
+            ACTION_SPEED_DOWN -> {
+                adjustTargetSpeed(applicationContext, -0.5)
+                maybePushNotification(_workoutState.value, force = true)
+            }
         }
         return START_NOT_STICKY
     }
@@ -297,8 +304,6 @@ class WorkoutForegroundService : Service() {
 
     override fun onDestroy() {
         tickerJob?.cancel()
-        // Keep app-scoped audioCoordinator alive so MainActivity never holds a cancelled instance
-        // and the final coach TTS utterance finishes smoothly after stopSelf().
         scope.cancel()
         super.onDestroy()
     }
@@ -323,7 +328,7 @@ class WorkoutForegroundService : Service() {
         val hasActivity = ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
         val hasBtConnect = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        var types = 0
         if (hasActivity) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
         if (hasBtConnect) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         return types
@@ -332,6 +337,7 @@ class WorkoutForegroundService : Service() {
     private fun startWorkoutSession(demo: Boolean, title: String, targetMin: Int) {
         startInstant = Instant.now()
         synchronized(hrSamplesLock) { hrSamplesBuffer.clear() }
+        synchronized(speedSamplesLock) { speedSamplesBuffer.clear() }
         maxSpeedObserved = 0.0
         speedSum = 0.0
         speedCount = 0
@@ -393,7 +399,6 @@ class WorkoutForegroundService : Service() {
             ble.sendTargetSpeed(initialSpeed)
         }
 
-        ensureAudio(applicationContext).onWorkoutStarted(initialSpeed)
         startTicker()
         CrashLogger.event("WORKOUT", "Старт: $title (demo=$demo, mode=${mode.label}, intervals=${activeIntervals.size})")
     }
@@ -430,7 +435,6 @@ class WorkoutForegroundService : Service() {
                         nextBlockRem = nextB.durationSec
                         playChime()
                         setTargetSpeed(applicationContext, nextB.speedKmh)
-                        audioCoordinator?.onIntervalChanged(nextB)
                     } else {
                         nextBlockRem = rem
                     }
@@ -445,6 +449,7 @@ class WorkoutForegroundService : Service() {
                         nextHr = 118 + ((nextElapsed % 8).toInt())
                         recordHrSample(nextHr)
                     }
+                    recordSpeedSample(nextSpeed)
                     speedSum += nextSpeed
                     speedCount++
                     if (nextSpeed > maxSpeedObserved) maxSpeedObserved = nextSpeed
@@ -463,7 +468,6 @@ class WorkoutForegroundService : Service() {
                         reached = true
                         playChime()
                         CrashLogger.event("GOAL", "Цель достигнута: ${goal.type.label} ${goal.targetValue}")
-                        audioCoordinator?.onGoalReached(goal)
                         if (goal.autoSlowdownOnFinish && !st.demoMode && st.treadmillConnected) {
                             setTargetSpeed(applicationContext, 1.0)
                         }
@@ -483,7 +487,6 @@ class WorkoutForegroundService : Service() {
                     activeBlockRemainingSec = nextBlockRem
                 )
                 _workoutState.value = updated
-                audioCoordinator?.onWorkoutTick(updated)
                 maybePushNotification(updated, force = reached && !st.goalReached)
             }
         }
@@ -494,11 +497,8 @@ class WorkoutForegroundService : Service() {
             val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
             tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
             scope.launch {
-                try {
-                    delay(300L)
-                } finally {
-                    runCatching { tg.release() }
-                }
+                delay(300L)
+                tg.release()
             }
         }
     }
@@ -517,16 +517,15 @@ class WorkoutForegroundService : Service() {
             if (next == WorkoutPhase.PAUSED) ble.sendPause() else ble.sendStartOrResume()
         }
         maybePushNotification(updated, force = true)
-        audioCoordinator?.onWorkoutPaused(next == WorkoutPhase.PAUSED)
         CrashLogger.event("WORKOUT", "Фаза: $next")
     }
 
     private fun stopWorkoutSession() {
         tickerJob?.cancel()
-        audioCoordinator?.onWorkoutStopped()
         val snapshot = _workoutState.value
         val endInstant = Instant.now()
         val hrSnapshot = synchronized(hrSamplesLock) { hrSamplesBuffer.toList() }
+        val speedSnapshot = synchronized(speedSamplesLock) { speedSamplesBuffer.toList() }
 
         if (!snapshot.demoMode && snapshot.treadmillConnected) {
             ensureBle(applicationContext).sendStop()
@@ -541,6 +540,7 @@ class WorkoutForegroundService : Service() {
                 val hcRes = healthManager.writeWorkout(
                     state = snapshot,
                     hrSamples = hrSnapshot,
+                    speedSamples = speedSnapshot,
                     startTime = startInstant,
                     endTime = endInstant,
                     writeEnabledByUser = prefs.isHealthConnectWriteEnabled()
@@ -549,7 +549,7 @@ class WorkoutForegroundService : Service() {
                     onSuccess = { it },
                     onFailure = {
                         val msg = it.message ?: "нужны разрешения"
-                        if (msg.startsWith("Health Connect")) msg else "Health Connect: $msg"
+                        if (msg.startsWith("Health Connect") || msg.startsWith("Здоровье")) msg else "Здоровье: $msg"
                     }
                 )
                 val syncTag = when {
