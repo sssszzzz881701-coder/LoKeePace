@@ -12,7 +12,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 9
-        versionName = "0.4.0 (0441-3012)"
+        versionName = "0.4.0 (0650-3012)"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -68,4 +68,10 @@ dependencies {
 
     // Google LiteRT 2.5.0 (YNNPACK CPU backend) — replaces litert artifact directly (no duplicate litert dependency)
     implementation("com.google.ai.edge.litert:litert-ynnpack:2.5.0")
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    compilerOptions {
+        freeCompilerArgs.add("-Xskip-metadata-version-check")
+    }
 }

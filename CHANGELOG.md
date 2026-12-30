@@ -1,4 +1,4 @@
-## 0.4.0 (0441-3012) — versionCode 9
+## 0.4.0 (0650-3012) — versionCode 9
 ### Настоящая локальная нейросеть Stable Audio 3 Small Music (LiteRT 2.5.0)
 - **Полное удаление 8-битного синтезатора (`OPEN-003`)**: файл `ProceduralMusicEngine.kt` удалён безвозвратно. Введён чистый интерфейс `LocalMusicEngine.kt` и маппер темпа/промптов `MusicTempoMapper.kt`.
 - **Нейросетевой движок `StableAudio3Engine.kt` на Google LiteRT 2.5.0 (`litert-ynnpack:2.5.0`)**: 3-стадийный локальный пайплайн (`T5Gemma fp16` → `SA3 Small Music DiT w8a8`, 8 шагов pingpong rectified flow → тайловый декодер `SAME-S dec_w8a8` с `TRIM=16`), студийное стерео `44.1 кГц` WAV, плоский профиль RAM (~0.8 ГБ), предгенерация следующего трека в фоне и плавный Audio Ducking под голос тренера (25 мс вниз / 220 мс вверх).
