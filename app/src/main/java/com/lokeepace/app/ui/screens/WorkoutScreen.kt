@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,10 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.School
@@ -38,12 +42,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,11 +63,11 @@ import com.lokeepace.app.model.RemoteUiMode
 import com.lokeepace.app.model.TreadmillSpeedMode
 import com.lokeepace.app.model.WorkoutPhase
 import com.lokeepace.app.model.WorkoutState
-import com.lokeepace.app.ui.theme.linkHealthColor
-import java.util.Locale
 import com.lokeepace.app.ui.components.TopHeaderBar
 import com.lokeepace.app.ui.theme.LoKeeColors
+import com.lokeepace.app.ui.theme.linkHealthColor
 import com.lokeepace.app.ui.theme.luminousBorder
+import java.util.Locale
 
 private data class BentoItem(
     val title: String,
@@ -81,8 +83,10 @@ fun WorkoutScreen(
     todayKcal: Int = 0,
     dailyKcalGoal: Int = 500,
     remoteUiMode: RemoteUiMode = RemoteUiMode.NONE,
-    walkingCount: Int = 8,
-    faqCount: Int = 6,
+    healthAuthorized: Boolean = false,
+    healthWriteEnabled: Boolean = true,
+    onRequestHealthPermissions: () -> Unit = {},
+    onEnterPip: () -> Unit = {},
     onSetRemoteMode: (RemoteUiMode) -> Unit = {},
     onOpenBleSheet: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -98,14 +102,17 @@ fun WorkoutScreen(
     onOpenTipsFaq: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val showStub: (String) -> Unit = { title ->
-        Toast.makeText(context, "$title — скоро добавим", Toast.LENGTH_SHORT).show()
+    val showStub: (String) -> Unit = remember(context) {
+        { title ->
+            Toast.makeText(context, "$title — скоро добавлено будет", Toast.LENGTH_SHORT).show()
+        }
     }
 
     if (remoteUiMode == RemoteUiMode.FULLSCREEN_HUD) {
         FullscreenRemoteHud(
             state = state,
             onExit = { onSetRemoteMode(RemoteUiMode.TOP_THIRD_DOCK) },
+            onEnterPip = onEnterPip,
             onStart = { onStartWorkout(!state.treadmillConnected) },
             onPauseResume = onPauseResume,
             onStop = onStopWorkout,
@@ -116,14 +123,16 @@ fun WorkoutScreen(
         return
     }
 
-    val bentoItems = listOf(
-        BentoItem("Прогулки", "$walkingCount программ", Icons.Rounded.Landscape, LoKeeColors.Sky),
-        BentoItem("Советы и FAQ", "$faqCount статей", Icons.Rounded.AutoStories, LoKeeColors.WarmSand),
-        BentoItem("Обучение", "Скоро", Icons.Rounded.School, Color(0xFF5FE7A7)),
-        BentoItem("С тренером", "Скоро", Icons.Rounded.Sports, LoKeeColors.VioletBright),
-        BentoItem("Музыка", "Скоро", Icons.Rounded.Headphones, LoKeeColors.Pink),
-        BentoItem("Маршруты", "Скоро", Icons.Rounded.Route, LoKeeColors.Amber)
-    )
+    val bentoItems = remember {
+        listOf(
+            BentoItem("Обучение", "Скоро добавлено будет", Icons.Rounded.School, Color(0xFF5FE7A7)),
+            BentoItem("Музыка", "Скоро добавлено будет", Icons.Rounded.Headphones, LoKeeColors.Pink),
+            BentoItem("С тренером", "Скоро добавлено будет", Icons.Rounded.Sports, LoKeeColors.VioletBright),
+            BentoItem("Прогулки", "Скоро добавлено будет", Icons.Rounded.Landscape, LoKeeColors.Sky),
+            BentoItem("Маршруты", "Скоро добавлено будет", Icons.Rounded.Route, LoKeeColors.Amber),
+            BentoItem("Советы", "Скоро добавлено будет", Icons.Rounded.AutoStories, LoKeeColors.WarmSand)
+        )
+    }
 
     val listModifier = if (state.phase == WorkoutPhase.RUNNING) {
         Modifier.fillMaxSize().statusBarsPadding().keepScreenOn()
@@ -134,7 +143,7 @@ fun WorkoutScreen(
     LazyColumn(
         modifier = listModifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "header") {
             TopHeaderBar(
@@ -157,6 +166,7 @@ fun WorkoutScreen(
                 TopThirdRemoteDock(
                     state = state,
                     onExpandFullscreen = { onSetRemoteMode(RemoteUiMode.FULLSCREEN_HUD) },
+                    onEnterPip = onEnterPip,
                     onCollapse = { onSetRemoteMode(RemoteUiMode.NONE) },
                     onStart = { onStartWorkout(!state.treadmillConnected) },
                     onStop = onStopWorkout,
@@ -174,6 +184,8 @@ fun WorkoutScreen(
                     goalKcal = dailyKcalGoal,
                     lastSyncMsg = state.lastHealthSyncMessage,
                     onQuickStart = { onStartWorkout(!state.treadmillConnected) },
+                    onOpenFullscreen = { onSetRemoteMode(RemoteUiMode.FULLSCREEN_HUD) },
+                    onEnterPip = onEnterPip,
                     onGoals = onOpenGoalSheet,
                     onCustom = onOpenCustomInterval
                 )
@@ -182,19 +194,31 @@ fun WorkoutScreen(
                     state = state,
                     onPauseResume = onPauseResume,
                     onStop = onStopWorkout,
-                    onChangeSpeed = onChangeSpeed
+                    onChangeSpeed = onChangeSpeed,
+                    onOpenFullscreen = { onSetRemoteMode(RemoteUiMode.FULLSCREEN_HUD) },
+                    onEnterPip = onEnterPip
                 )
             }
         }
 
+        item(key = "health_connect") {
+            HealthConnectStatusCard(
+                authorized = healthAuthorized,
+                writeEnabled = healthWriteEnabled,
+                lastSyncMsg = state.lastHealthSyncMessage,
+                onConnect = onRequestHealthPermissions,
+                onOpenSettings = onOpenSettings
+            )
+        }
+
         item(key = "library_header") {
             Text(
-                text = "БИБЛИОТЕКА",
+                text = "РАЗДЕЛЫ · СКОРО",
                 color = LoKeeColors.TextSecondary,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.4.sp,
-                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                modifier = Modifier.padding(top = 2.dp, start = 2.dp)
             )
         }
 
@@ -208,12 +232,12 @@ fun WorkoutScreen(
                 BentoTile(
                     item = left,
                     modifier = Modifier.weight(1f),
-                    onClick = { when (left.title) { "Прогулки" -> onOpenWalkingPresets(); "Советы и FAQ" -> onOpenTipsFaq(); else -> showStub(left.title) } }
+                    onClick = { showStub(left.title) }
                 )
                 BentoTile(
                     item = right,
                     modifier = Modifier.weight(1f),
-                    onClick = { when (right.title) { "Прогулки" -> onOpenWalkingPresets(); "Советы и FAQ" -> onOpenTipsFaq(); else -> showStub(right.title) } }
+                    onClick = { showStub(right.title) }
                 )
             }
         }
@@ -226,21 +250,25 @@ private fun HeroQuickStartCard(
     goalKcal: Int,
     lastSyncMsg: String?,
     onQuickStart: () -> Unit,
+    onOpenFullscreen: () -> Unit,
+    onEnterPip: () -> Unit,
     onGoals: () -> Unit,
     onCustom: () -> Unit
 ) {
-    val cardShape = RoundedCornerShape(26.dp)
-    val progress = (todayKcal.toFloat() / goalKcal.toFloat()).coerceIn(0.06f, 1f)
+    val cardShape = remember { RoundedCornerShape(26.dp) }
+    val heroBrush = remember {
+        Brush.verticalGradient(listOf(LoKeeColors.SurfaceHeroTop, LoKeeColors.SurfaceHeroBottom))
+    }
+    val progressBrush = remember {
+        Brush.horizontalGradient(listOf(LoKeeColors.Mint, LoKeeColors.MintBright))
+    }
+    val progress = (todayKcal.toFloat() / goalKcal.toFloat().coerceAtLeast(1f)).coerceIn(0.06f, 1f)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(LoKeeColors.SurfaceHeroTop, LoKeeColors.SurfaceHeroBottom)
-                )
-            )
+            .background(heroBrush)
             .luminousBorder(cardShape, topColor = Color(0x3D5FE7A7))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -259,35 +287,31 @@ private fun HeroQuickStartCard(
                         append("/ $goalKcal ккал")
                     }
                 },
-                fontSize = 16.sp
+                fontSize = 15.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .drawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                listOf(LoKeeColors.Flame.copy(alpha = 0.34f), Color.Transparent)
-                            ),
-                            radius = size.minDimension * 0.9f
-                        )
-                    },
+                    .clip(CircleShape)
+                    .background(LoKeeColors.Flame.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.LocalFireDepartment,
                     contentDescription = null,
                     tint = LoKeeColors.Flame,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
-        // Glowing mint progress bar
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(10.dp)
+                .height(9.dp)
                 .clip(CircleShape)
                 .background(LoKeeColors.TrackDark)
         ) {
@@ -295,22 +319,11 @@ private fun HeroQuickStartCard(
                 modifier = Modifier
                     .fillMaxWidth(progress)
                     .fillMaxHeight()
-                    .drawBehind {
-                        drawRoundRect(
-                            color = LoKeeColors.Mint.copy(alpha = 0.28f),
-                            cornerRadius = CornerRadius(size.height, size.height)
-                        )
-                    }
                     .clip(CircleShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(LoKeeColors.Mint, LoKeeColors.MintBright)
-                        )
-                    )
+                    .background(progressBrush)
             )
         }
 
-        // Primary CTA + two identical square-rounded buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -319,17 +332,7 @@ private fun HeroQuickStartCard(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp)
-                    .drawBehind {
-                        drawRoundRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(LoKeeColors.Mint.copy(alpha = 0.36f), Color.Transparent),
-                                center = Offset(size.width * 0.5f, size.height * 0.55f),
-                                radius = size.width * 0.65f
-                            ),
-                            cornerRadius = CornerRadius(24.dp.toPx())
-                        )
-                    }
+                    .height(54.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(LoKeeColors.Mint)
                     .clickable { onQuickStart() },
@@ -347,9 +350,9 @@ private fun HeroQuickStartCard(
                     )
                     Text(
                         text = "Быстрый старт",
-                softWrap = false,
+                        softWrap = false,
                         color = LoKeeColors.MintInk,
-                        fontSize = 15.5.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
@@ -370,6 +373,27 @@ private fun HeroQuickStartCard(
             )
         }
 
+        // Quick 1-tap Fullscreen & PiP launchers
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CompactModePill(
+                label = "Полный экран",
+                icon = Icons.Rounded.Fullscreen,
+                tint = LoKeeColors.MintBright,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenFullscreen
+            )
+            CompactModePill(
+                label = "Окно (PiP)",
+                icon = Icons.Rounded.PictureInPictureAlt,
+                tint = LoKeeColors.Sky,
+                modifier = Modifier.weight(1f),
+                onClick = onEnterPip
+            )
+        }
+
         if (!lastSyncMsg.isNullOrBlank()) {
             Text(
                 text = lastSyncMsg,
@@ -383,17 +407,56 @@ private fun HeroQuickStartCard(
 }
 
 @Composable
+private fun CompactModePill(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = remember { RoundedCornerShape(14.dp) }
+    Row(
+        modifier = modifier
+            .height(40.dp)
+            .clip(shape)
+            .background(LoKeeColors.SurfaceElevated)
+            .luminousBorder(shape, topColor = Color(0x30FFFFFF))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = LoKeeColors.TextPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun HeroSquareAction(
     label: String,
     icon: ImageVector,
     tint: Color,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = remember { RoundedCornerShape(16.dp) }
     Column(
         modifier = Modifier
-            .width(68.dp)
-            .height(56.dp)
+            .width(64.dp)
+            .height(54.dp)
             .clip(shape)
             .background(LoKeeColors.SurfaceElevated)
             .luminousBorder(shape, topColor = Color(0x36FFFFFF))
@@ -413,8 +476,121 @@ private fun HeroSquareAction(
             color = LoKeeColors.TextSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
+    }
+}
+
+@Composable
+private fun HealthConnectStatusCard(
+    authorized: Boolean,
+    writeEnabled: Boolean,
+    lastSyncMsg: String?,
+    onConnect: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val shape = remember { RoundedCornerShape(22.dp) }
+    val cardBrush = remember {
+        Brush.verticalGradient(listOf(LoKeeColors.SurfaceCard, LoKeeColors.SurfaceCardBottom))
+    }
+    val isReady = authorized && writeEnabled
+    val statusColor = when {
+        isReady -> LoKeeColors.Mint
+        authorized -> LoKeeColors.Amber
+        else -> LoKeeColors.Coral
+    }
+    val statusLabel = when {
+        isReady -> "Подключено · автозапись"
+        authorized -> "Запись выключена в настройках"
+        else -> "Нужны разрешения на запись"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardBrush)
+            .luminousBorder(shape, topColor = Color(0x2EFFFFFF))
+            .clickable { if (!authorized) onConnect() else onOpenSettings() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(LoKeeColors.Coral.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = LoKeeColors.Coral,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Google Здоровье",
+                    color = LoKeeColors.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(statusColor)
+                )
+            }
+            Text(
+                text = "Шаги · Пульс · Дистанция · Скорость",
+                color = LoKeeColors.TextSecondary,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (!lastSyncMsg.isNullOrBlank()) lastSyncMsg else statusLabel,
+                color = statusColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (!authorized) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(LoKeeColors.MintPill)
+                    .clickable(onClick = onConnect)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Выдать",
+                    color = LoKeeColors.OnMint,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
 
@@ -424,47 +600,43 @@ private fun BentoTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = remember { RoundedCornerShape(20.dp) }
+    val cardBrush = remember {
+        Brush.verticalGradient(listOf(LoKeeColors.SurfaceCard, LoKeeColors.SurfaceCardBottom))
+    }
     Row(
         modifier = modifier
-            .height(88.dp)
+            .height(80.dp)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(LoKeeColors.SurfaceCard, LoKeeColors.SurfaceCardBottom)
-                )
-            )
+            .background(cardBrush)
             .luminousBorder(shape)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .drawBehind {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(item.tint.copy(alpha = 0.28f), Color.Transparent)
-                        ),
-                        radius = size.minDimension * 0.95f
-                    )
-                },
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(item.tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = item.icon,
                 contentDescription = item.title,
                 tint = item.tint,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = item.title,
                 color = LoKeeColors.TextPrimary,
-                fontSize = 14.5.sp,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -472,7 +644,7 @@ private fun BentoTile(
             Text(
                 text = item.subtitle,
                 color = LoKeeColors.TextSecondary,
-                fontSize = 11.5.sp,
+                fontSize = 10.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -485,21 +657,25 @@ private fun LiveWorkoutHudCard(
     state: WorkoutState,
     onPauseResume: () -> Unit,
     onStop: () -> Unit,
-    onChangeSpeed: (Double) -> Unit
+    onChangeSpeed: (Double) -> Unit,
+    onOpenFullscreen: () -> Unit,
+    onEnterPip: () -> Unit
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = remember { RoundedCornerShape(26.dp) }
+    val heroBrush = remember {
+        Brush.verticalGradient(listOf(LoKeeColors.SurfaceHeroTop, LoKeeColors.SurfaceHeroBottom))
+    }
     val mins = state.elapsedSeconds / 60
     val secs = state.elapsedSeconds % 60
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.verticalGradient(listOf(LoKeeColors.SurfaceHeroTop, LoKeeColors.SurfaceHeroBottom))
-            )
+            .background(heroBrush)
             .luminousBorder(shape, topColor = LoKeeColors.Mint.copy(alpha = 0.55f))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -507,17 +683,21 @@ private fun LiveWorkoutHudCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (state.demoMode) "ДЕМО · FLUID CLOUD" else "АКТИВНАЯ ТРЕНИРОВКА",
+                text = if (state.demoMode) "ДЕМО · ТЕСТОВЫЙ РЕЖИМ" else "АКТИВНАЯ ТРЕНИРОВКА",
                 color = LoKeeColors.Mint,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+                letterSpacing = 1.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 text = "%02d:%02d".format(mins, secs),
                 color = LoKeeColors.TextPrimary,
                 fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
         }
 
@@ -525,29 +705,47 @@ private fun LiveWorkoutHudCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            MetricMini("Скорость", "%.1f км/ч".format(state.speedKmh), LoKeeColors.Mint)
+            MetricMini("Скорость", String.format(Locale.US, "%.1f км/ч", state.speedKmh), LoKeeColors.Mint)
             MetricMini("Шаги", "${state.steps}", LoKeeColors.Cyan)
             MetricMini("Пульс", if (state.heartRateBpm > 0) "${state.heartRateBpm}" else "—", LoKeeColors.Coral)
-            MetricMini("Дистанция", "%.2f км".format(state.distanceKm), LoKeeColors.Violet)
+            MetricMini("Дистанция", String.format(Locale.US, "%.2f км", state.distanceKm), LoKeeColors.VioletBright)
         }
 
-        if (state.treadmillConnected) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = { onChangeSpeed(-0.5) },
+                modifier = Modifier.weight(1f).height(44.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)
             ) {
-                Button(
-                    onClick = { onChangeSpeed((state.speedKmh - 0.5).coerceAtLeast(1.0)) },
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)
-                ) { Text("−0.5 км/ч", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold) }
-                Button(
-                    onClick = { onChangeSpeed((state.speedKmh + 0.5).coerceAtMost(state.speedMode.maxKmh)) },
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)
-                ) { Text("+0.5 км/ч", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold) }
+                Text(
+                    text = "−0.5 км/ч",
+                    color = LoKeeColors.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            Button(
+                onClick = { onChangeSpeed(+0.5) },
+                modifier = Modifier.weight(1f).height(44.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = LoKeeColors.SurfaceElevated)
+            ) {
+                Text(
+                    text = "+0.5 км/ч",
+                    color = LoKeeColors.Mint,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
@@ -557,8 +755,9 @@ private fun LiveWorkoutHudCard(
         ) {
             Button(
                 onClick = onPauseResume,
-                modifier = Modifier.weight(1f).height(50.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
                 shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LoKeeColors.SurfaceElevated,
                     contentColor = LoKeeColors.TextPrimary
@@ -566,24 +765,62 @@ private fun LiveWorkoutHudCard(
             ) {
                 Icon(
                     imageVector = if (state.phase == WorkoutPhase.PAUSED) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = null
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(if (state.phase == WorkoutPhase.PAUSED) "Продолжить" else "Пауза", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (state.phase == WorkoutPhase.PAUSED) "Дальше" else "Пауза",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
             Button(
                 onClick = onStop,
-                modifier = Modifier.weight(1f).height(50.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
                 shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LoKeeColors.Rose,
                     contentColor = Color.White
                 )
             ) {
-                Icon(Icons.Rounded.Stop, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Завершить", fontWeight = FontWeight.Bold)
+                Icon(
+                    imageVector = Icons.Rounded.Stop,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "Стоп",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            CompactModePill(
+                label = "Весь экран",
+                icon = Icons.Rounded.Fullscreen,
+                tint = LoKeeColors.MintBright,
+                modifier = Modifier.weight(1f),
+                onClick = onOpenFullscreen
+            )
+            CompactModePill(
+                label = "Окно (PiP)",
+                icon = Icons.Rounded.PictureInPictureAlt,
+                tint = LoKeeColors.Sky,
+                modifier = Modifier.weight(1f),
+                onClick = onEnterPip
+            )
         }
     }
 }
@@ -591,16 +828,16 @@ private fun LiveWorkoutHudCard(
 @Composable
 private fun MetricMini(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.Start) {
-        Text(label, color = LoKeeColors.TextSecondary, fontSize = 11.sp)
-        Text(value, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = LoKeeColors.TextSecondary, fontSize = 11.sp, maxLines = 1)
+        Text(value, color = color, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
-
 
 @Composable
 private fun TopThirdRemoteDock(
     state: WorkoutState,
     onExpandFullscreen: () -> Unit,
+    onEnterPip: () -> Unit,
     onCollapse: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -611,13 +848,16 @@ private fun TopThirdRemoteDock(
     val isActive = state.phase == WorkoutPhase.RUNNING || state.phase == WorkoutPhase.PAUSED
     val presets = if (state.speedMode == TreadmillSpeedMode.PANEL_1_6) listOf(2.0, 3.0, 4.5, 6.0)
     else listOf(3.0, 6.0, 9.0, 12.0)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = remember { RoundedCornerShape(24.dp) }
+    val heroBrush = remember {
+        Brush.verticalGradient(listOf(LoKeeColors.SurfaceHeroTop, LoKeeColors.SurfaceHeroBottom))
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(LoKeeColors.SurfaceHeroTop, LoKeeColors.SurfaceHeroBottom)))
+            .background(heroBrush)
             .luminousBorder(shape, topColor = Color(0x455FE7A7))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -625,9 +865,13 @@ private fun TopThirdRemoteDock(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box(
                     Modifier
                         .size(8.dp)
@@ -637,15 +881,25 @@ private fun TopThirdRemoteDock(
                 Text(
                     text = "Пульт · ${state.speedMode.label}",
                     color = LoKeeColors.TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(onClick = onToggleSpeedMode)
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Весь экран",
+                    text = "PiP",
+                    color = LoKeeColors.Sky,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.clickable(onClick = onEnterPip)
+                )
+                Text(
+                    text = "Экран",
                     color = LoKeeColors.MintBright,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -654,7 +908,7 @@ private fun TopThirdRemoteDock(
                     modifier = Modifier.clickable(onClick = onExpandFullscreen)
                 )
                 Text(
-                    text = "Свернуть",
+                    text = "Скрыть",
                     color = LoKeeColors.TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -702,13 +956,14 @@ private fun TopThirdRemoteDock(
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             presets.forEach { sp ->
+                val presetShape = RoundedCornerShape(12.dp)
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .height(38.dp)
+                        .clip(presetShape)
                         .background(LoKeeColors.SurfaceCard)
-                        .luminousBorder(RoundedCornerShape(12.dp))
+                        .luminousBorder(presetShape)
                         .clickable { onSetSpeed(sp) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -717,14 +972,15 @@ private fun TopThirdRemoteDock(
                         color = LoKeeColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
             Box(
                 modifier = Modifier
-                    .weight(1.3f)
-                    .height(36.dp)
+                    .weight(1.35f)
+                    .height(38.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (isActive) LoKeeColors.Rose else LoKeeColors.MintPill)
                     .clickable { if (isActive) onStop() else onStart() },
@@ -733,7 +989,7 @@ private fun TopThirdRemoteDock(
                 Text(
                     text = if (isActive) "Стоп" else "Старт",
                     color = if (isActive) LoKeeColors.OnRose else LoKeeColors.OnMint,
-                    fontSize = 12.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
@@ -747,6 +1003,7 @@ private fun TopThirdRemoteDock(
 private fun FullscreenRemoteHud(
     state: WorkoutState,
     onExit: () -> Unit,
+    onEnterPip: () -> Unit,
     onStart: () -> Unit,
     onPauseResume: () -> Unit,
     onStop: () -> Unit,
@@ -757,20 +1014,34 @@ private fun FullscreenRemoteHud(
     val isActive = state.phase == WorkoutPhase.RUNNING || state.phase == WorkoutPhase.PAUSED
     val presets = if (state.speedMode == TreadmillSpeedMode.PANEL_1_6) listOf(2.0, 3.0, 4.5, 6.0)
     else listOf(3.0, 6.0, 9.0, 12.0)
+    val presetBrush = remember {
+        Brush.verticalGradient(listOf(LoKeeColors.SurfaceCard, LoKeeColors.SurfaceCardBottom))
+    }
+    val presetShape = remember { RoundedCornerShape(16.dp) }
+    val mins = state.elapsedSeconds / 60
+    val secs = state.elapsedSeconds % 60
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(LoKeeColors.BgPureBlack)
-            .padding(20.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .keepScreenOn()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
+        // Header with weight(1f) so right pills never overflow
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Box(
                     Modifier
                         .size(10.dp)
@@ -778,89 +1049,149 @@ private fun FullscreenRemoteHud(
                         .background(linkHealthColor(state.connectionStatus.treadmill.health))
                 )
                 Text(
-                    text = state.connectionStatus.treadmill.label,
+                    text = "${state.connectionStatus.treadmill.label} · ${state.speedMode.label}",
                     color = LoKeeColors.TextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-                Text(
-                    text = "· ${state.speedMode.label}",
-                    color = LoKeeColors.MintBright,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(onClick = onToggleSpeedMode)
                 )
             }
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(LoKeeColors.SurfaceElevated)
-                    .luminousBorder(CircleShape, topColor = Color(0x40FFFFFF))
-                    .clickable(onClick = onExit)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                Text("Свернуть", color = LoKeeColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(LoKeeColors.SurfaceElevated)
+                        .luminousBorder(CircleShape, topColor = Color(0x40FFFFFF))
+                        .clickable(onClick = onEnterPip)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "PiP",
+                        color = LoKeeColors.Sky,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(LoKeeColors.SurfaceElevated)
+                        .luminousBorder(CircleShape, topColor = Color(0x40FFFFFF))
+                        .clickable(onClick = onExit)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Свернуть",
+                        color = LoKeeColors.TextPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
 
-        Row(
+        // Central Speed Controller
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(88.dp)
-                    .clip(CircleShape)
-                    .background(LoKeeColors.SurfaceElevated)
-                    .luminousBorder(CircleShape, topColor = Color(0x40FFFFFF))
-                    .clickable { onAdjustSpeed(-0.5) },
-                contentAlignment = Alignment.Center
-            ) { Text("−", color = LoKeeColors.TextPrimary, fontSize = 44.sp, fontWeight = FontWeight.Bold) }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = String.format(Locale.US, "%.1f", state.targetSpeedKmh.coerceAtLeast(state.speedKmh)),
-                    color = LoKeeColors.MintBright,
-                    fontSize = 76.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = "КМ/Ч  ·  ${if (state.heartRateBpm > 0) "${state.heartRateBpm} уд/мин" else "пульс —"}",
-                    color = LoKeeColors.TextSecondary,
-                    fontSize = 15.sp
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .background(LoKeeColors.SurfaceElevated)
+                        .luminousBorder(CircleShape, topColor = Color(0x40FFFFFF))
+                        .clickable { onAdjustSpeed(-0.5) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("−", color = LoKeeColors.TextPrimary, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = String.format(Locale.US, "%.1f", state.targetSpeedKmh.coerceAtLeast(state.speedKmh)),
+                        color = LoKeeColors.MintBright,
+                        fontSize = 68.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "КМ/Ч  ·  ${if (state.heartRateBpm > 0) "♥ ${state.heartRateBpm}" else "♥ —"}",
+                        color = LoKeeColors.TextSecondary,
+                        fontSize = 14.sp,
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .background(LoKeeColors.SurfaceElevated)
+                        .luminousBorder(CircleShape, topColor = Color(0x40FFFFFF))
+                        .clickable { onAdjustSpeed(+0.5) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", color = LoKeeColors.TextPrimary, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            Box(
+
+            // Live Telemetry Strip
+            Row(
                 modifier = Modifier
-                    .size(88.dp)
-                    .clip(CircleShape)
-                    .background(LoKeeColors.SurfaceElevated)
-                    .luminousBorder(CircleShape, topColor = Color(0x40FFFFFF))
-                    .clickable { onAdjustSpeed(+0.5) },
-                contentAlignment = Alignment.Center
-            ) { Text("+", color = LoKeeColors.TextPrimary, fontSize = 44.sp, fontWeight = FontWeight.Bold) }
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(LoKeeColors.SurfaceCard)
+                    .luminousBorder(RoundedCornerShape(18.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                MetricMini("Время", "%02d:%02d".format(mins, secs), LoKeeColors.TextPrimary)
+                MetricMini("Дистанция", String.format(Locale.US, "%.2f км", state.distanceKm), LoKeeColors.VioletBright)
+                MetricMini("Шаги", "${state.steps}", LoKeeColors.Cyan)
+                MetricMini("Ккал", "${state.caloriesKcal}", LoKeeColors.Flame)
+            }
         }
 
+        // Speed Presets & Start/Pause/Stop
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEach { sp ->
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Brush.verticalGradient(listOf(LoKeeColors.SurfaceCard, LoKeeColors.SurfaceCardBottom)))
-                            .luminousBorder(RoundedCornerShape(16.dp))
+                            .height(54.dp)
+                            .clip(presetShape)
+                            .background(presetBrush)
+                            .luminousBorder(presetShape)
                             .clickable { onSetSpeed(sp) },
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = if (sp % 1.0 == 0.0) "${sp.toInt()} км/ч" else String.format(Locale.US, "%.1f км/ч", sp),
+                            text = if (sp % 1.0 == 0.0) "${sp.toInt()}" else String.format(Locale.US, "%.1f", sp),
                             color = LoKeeColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "км/ч",
+                            color = LoKeeColors.TextSecondary,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -870,17 +1201,26 @@ private fun FullscreenRemoteHud(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(58.dp)
+                            .height(56.dp)
                             .clip(CircleShape)
                             .background(LoKeeColors.MintPill)
                             .clickable(onClick = onStart),
                         contentAlignment = Alignment.Center
-                    ) { Text("Старт", color = LoKeeColors.OnMint, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
+                    ) {
+                        Text(
+                            text = "Старт",
+                            color = LoKeeColors.OnMint,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 } else {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(58.dp)
+                            .height(56.dp)
                             .clip(CircleShape)
                             .background(LoKeeColors.MintPill)
                             .clickable(onClick = onPauseResume),
@@ -889,7 +1229,7 @@ private fun FullscreenRemoteHud(
                         Text(
                             text = if (state.phase == WorkoutPhase.PAUSED) "Дальше" else "Пауза",
                             color = LoKeeColors.OnMint,
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -898,12 +1238,21 @@ private fun FullscreenRemoteHud(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(58.dp)
+                            .height(56.dp)
                             .clip(CircleShape)
                             .background(LoKeeColors.Rose)
                             .clickable(onClick = onStop),
                         contentAlignment = Alignment.Center
-                    ) { Text("Стоп", color = LoKeeColors.OnRose, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
+                    ) {
+                        Text(
+                            text = "Стоп",
+                            color = LoKeeColors.OnRose,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

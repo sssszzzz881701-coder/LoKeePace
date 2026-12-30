@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,10 +51,17 @@ fun TopHeaderBar(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pillShape = RoundedCornerShape(24.dp)
-    val glassBrush = Brush.verticalGradient(
-        listOf(LoKeeColors.SurfaceGlassTop, LoKeeColors.SurfaceGlassBottom)
-    )
+    val pillShape = remember { RoundedCornerShape(24.dp) }
+    val glassBrush = remember {
+        Brush.verticalGradient(
+            listOf(LoKeeColors.SurfaceGlassTop, LoKeeColors.SurfaceGlassBottom)
+        )
+    }
+    val avatarBrush = remember {
+        Brush.linearGradient(
+            listOf(Color(0xFF394956), Color(0xFF232C35))
+        )
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -81,87 +89,85 @@ fun TopHeaderBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (showDeviceStatus) {
-            // Left glassmorphic treadmill status pill
-            Row(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .height(if (showLargeBrand) 50.dp else 44.dp)
-                    .clip(pillShape)
-                    .background(glassBrush)
-                    .luminousBorder(pillShape, topColor = Color(0x45FFFFFF))
-                    .clickable { onOpenRemoteDock?.invoke() ?: onOpenBleSheet() }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
-                    contentDescription = null,
-                    tint = LoKeeColors.Mint,
-                    modifier = Modifier.size(22.dp)
-                )
-                if (showLargeBrand) {
-                    Column(verticalArrangement = Arrangement.Center) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .height(if (showLargeBrand) 50.dp else 44.dp)
+                        .clip(pillShape)
+                        .background(glassBrush)
+                        .luminousBorder(pillShape, topColor = Color(0x45FFFFFF))
+                        .clickable { onOpenRemoteDock?.invoke() ?: onOpenBleSheet() }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
+                        contentDescription = null,
+                        tint = LoKeeColors.Mint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    if (showLargeBrand) {
+                        Column(verticalArrangement = Arrangement.Center) {
+                            Text(
+                                text = state.treadmillName,
+                                color = LoKeeColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(linkHealthColor(state.connectionStatus.treadmill.health))
+                                )
+                                Text(
+                                    text = if (state.treadmillConnected) "Подключена" else state.protocolLabel,
+                                    color = if (state.treadmillConnected) LoKeeColors.Mint else LoKeeColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
                         Text(
                             text = state.treadmillName,
                             color = LoKeeColors.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
+                        if (showChevron) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = LoKeeColors.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
                                     .background(linkHealthColor(state.connectionStatus.treadmill.health))
                             )
-                            Text(
-                                text = if (state.treadmillConnected) "Подключена" else state.protocolLabel,
-                                color = if (state.treadmillConnected) LoKeeColors.Mint else LoKeeColors.TextSecondary,
-                                fontSize = 11.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
-                } else {
-                    Text(
-                        text = state.treadmillName,
-                        color = LoKeeColors.TextPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (showChevron) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = LoKeeColors.TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(linkHealthColor(state.connectionStatus.treadmill.health))
-                        )
-                    }
                 }
-            }
             } else {
                 Spacer(Modifier.width(1.dp))
             }
 
             Spacer(Modifier.width(10.dp))
 
-            // Right split glass capsule: Watch | Divider | Avatar with green online dot
             Row(
                 modifier = Modifier
                     .height(if (showLargeBrand) 50.dp else 44.dp)
@@ -214,11 +220,7 @@ fun TopHeaderBar(
                         modifier = Modifier
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF394956), Color(0xFF232C35))
-                                )
-                            )
+                            .background(avatarBrush)
                             .border(1.dp, Color(0x35FFFFFF), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {

@@ -59,6 +59,8 @@ class WorkoutForegroundService : Service() {
         const val ACTION_START = "com.lokeepace.app.ACTION_START"
         const val ACTION_PAUSE_RESUME = "com.lokeepace.app.ACTION_PAUSE_RESUME"
         const val ACTION_STOP = "com.lokeepace.app.ACTION_STOP"
+        const val ACTION_SPEED_UP = "com.lokeepace.app.ACTION_SPEED_UP"
+        const val ACTION_SPEED_DOWN = "com.lokeepace.app.ACTION_SPEED_DOWN"
         const val EXTRA_DEMO = "extra_demo"
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_TARGET_MIN = "extra_target_min"
@@ -152,6 +154,8 @@ class WorkoutForegroundService : Service() {
 
     private val hrSamplesLock = Any()
     private val hrSamplesBuffer = ArrayList<Pair<Long, Long>>(256)
+    private val speedSamplesLock = Any()
+    private val speedSamplesBuffer = ArrayList<Pair<Long, Double>>(256)
     private var maxSpeedObserved = 0.0
     private var speedSum = 0.0
     private var speedCount = 0
@@ -238,6 +242,7 @@ class WorkoutForegroundService : Service() {
                 _workoutState.update { st ->
                     if (st.phase == WorkoutPhase.RUNNING && !st.demoMode) {
                         if (tel.speedKmh > 0.0) {
+                            recordSpeedSample(tel.speedKmh)
                             speedSum += tel.speedKmh
                             speedCount++
                             if (tel.speedKmh > maxSpeedObserved) maxSpeedObserved = tel.speedKmh
@@ -265,6 +270,14 @@ class WorkoutForegroundService : Service() {
         if (bpm > maxHrObserved) maxHrObserved = bpm
     }
 
+    private fun recordSpeedSample(kmh: Double) {
+        synchronized(speedSamplesLock) {
+            if (speedSamplesBuffer.size < 7_200) {
+                speedSamplesBuffer.add(System.currentTimeMillis() to kmh)
+            }
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
@@ -275,6 +288,14 @@ class WorkoutForegroundService : Service() {
             }
             ACTION_PAUSE_RESUME -> togglePauseResume()
             ACTION_STOP -> stopWorkoutSession()
+            ACTION_SPEED_UP -> {
+                adjustTargetSpeed(applicationContext, +0.5)
+                maybePushNotification(_workoutState.value, force = true)
+            }
+            ACTION_SPEED_DOWN -> {
+                adjustTargetSpeed(applicationContext, -0.5)
+                maybePushNotification(_workoutState.value, force = true)
+            }
         }
         return START_NOT_STICKY
     }
@@ -316,6 +337,7 @@ class WorkoutForegroundService : Service() {
     private fun startWorkoutSession(demo: Boolean, title: String, targetMin: Int) {
         startInstant = Instant.now()
         synchronized(hrSamplesLock) { hrSamplesBuffer.clear() }
+        synchronized(speedSamplesLock) { speedSamplesBuffer.clear() }
         maxSpeedObserved = 0.0
         speedSum = 0.0
         speedCount = 0
@@ -427,6 +449,7 @@ class WorkoutForegroundService : Service() {
                         nextHr = 118 + ((nextElapsed % 8).toInt())
                         recordHrSample(nextHr)
                     }
+                    recordSpeedSample(nextSpeed)
                     speedSum += nextSpeed
                     speedCount++
                     if (nextSpeed > maxSpeedObserved) maxSpeedObserved = nextSpeed
@@ -502,6 +525,7 @@ class WorkoutForegroundService : Service() {
         val snapshot = _workoutState.value
         val endInstant = Instant.now()
         val hrSnapshot = synchronized(hrSamplesLock) { hrSamplesBuffer.toList() }
+        val speedSnapshot = synchronized(speedSamplesLock) { speedSamplesBuffer.toList() }
 
         if (!snapshot.demoMode && snapshot.treadmillConnected) {
             ensureBle(applicationContext).sendStop()
@@ -516,6 +540,7 @@ class WorkoutForegroundService : Service() {
                 val hcRes = healthManager.writeWorkout(
                     state = snapshot,
                     hrSamples = hrSnapshot,
+                    speedSamples = speedSnapshot,
                     startTime = startInstant,
                     endTime = endInstant,
                     writeEnabledByUser = prefs.isHealthConnectWriteEnabled()
@@ -524,7 +549,7 @@ class WorkoutForegroundService : Service() {
                     onSuccess = { it },
                     onFailure = {
                         val msg = it.message ?: "нужны разрешения"
-                        if (msg.startsWith("Health Connect")) msg else "Health Connect: $msg"
+                        if (msg.startsWith("Health Connect") || msg.startsWith("Здоровье")) msg else "Здоровье: $msg"
                     }
                 )
                 val syncTag = when {
