@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lokeepace.app.model.AudioEngineState
+import com.lokeepace.app.model.ModelDownloadState
+import com.lokeepace.app.model.MusicGenerationState
 import com.lokeepace.app.model.TrackFeedback
 import com.lokeepace.app.ui.theme.LoKeeColors
 import com.lokeepace.app.ui.theme.luminousBorder
@@ -52,12 +54,16 @@ fun MusicCoachPill(
     val glass = Brush.verticalGradient(
         listOf(LoKeeColors.SurfaceGlassTop, LoKeeColors.SurfaceGlassBottom)
     )
-    val borderTop = if (audioState.coachSpeaking) {
-        LoKeeColors.Cyan.copy(alpha = 0.65f)
-    } else if (audioState.musicPlaying) {
-        LoKeeColors.Mint.copy(alpha = 0.45f)
-    } else {
-        LoKeeColors.BorderTopSpecular
+    val isDownloading = audioState.modelState is ModelDownloadState.Downloading
+    val isGenerating = audioState.generationState is MusicGenerationState.Generating
+    val modelReady = audioState.modelState is ModelDownloadState.Ready
+
+    val borderTop = when {
+        audioState.coachSpeaking -> LoKeeColors.Cyan.copy(alpha = 0.65f)
+        isGenerating || isDownloading -> LoKeeColors.VioletBright.copy(alpha = 0.55f)
+        audioState.musicPlaying -> LoKeeColors.Mint.copy(alpha = 0.45f)
+        !modelReady -> LoKeeColors.Amber.copy(alpha = 0.40f)
+        else -> LoKeeColors.BorderTopSpecular
     }
 
     Row(
@@ -74,19 +80,31 @@ fun MusicCoachPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Play / Pause circle
+        // Play / Pause circle (if model not ready, opens sheet so user can download)
         Box(
             modifier = Modifier
                 .size(if (compact) 38.dp else 42.dp)
                 .clip(CircleShape)
-                .background(if (audioState.musicPlaying) LoKeeColors.Mint else LoKeeColors.SurfaceElevated)
-                .clickable { onTogglePlay() },
+                .background(
+                    when {
+                        audioState.musicPlaying -> LoKeeColors.Mint
+                        !modelReady -> LoKeeColors.Amber.copy(alpha = 0.20f)
+                        else -> LoKeeColors.SurfaceElevated
+                    }
+                )
+                .clickable {
+                    if (modelReady) onTogglePlay() else onOpenSheet()
+                },
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (audioState.musicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (audioState.musicPlaying) "Пауза музыки" else "Включить музыку",
-                tint = if (audioState.musicPlaying) LoKeeColors.MintInk else LoKeeColors.TextPrimary,
+                tint = when {
+                    audioState.musicPlaying -> LoKeeColors.MintInk
+                    !modelReady -> LoKeeColors.Amber
+                    else -> LoKeeColors.TextPrimary
+                },
                 modifier = Modifier.size(if (compact) 18.dp else 20.dp)
             )
         }
@@ -114,12 +132,31 @@ fun MusicCoachPill(
             }
             val subText = when {
                 audioState.coachSpeaking -> "Тренер говорит · музыка приглушена"
+                audioState.modelState is ModelDownloadState.Downloading -> {
+                    val doneMb = audioState.modelState.downloadedBytes / (1024 * 1024)
+                    val totalMb = (audioState.modelState.totalBytes / (1024 * 1024)).coerceAtLeast(1)
+                    "Загрузка SA3: $doneMb / $totalMb МБ"
+                }
+                audioState.modelState is ModelDownloadState.Verifying -> "Проверка файлов модели SA3…"
+                audioState.generationState is MusicGenerationState.Generating -> {
+                    val pct = (audioState.generationState.progress * 100).toInt().coerceIn(0, 100)
+                    "${audioState.generationState.stage} · $pct%"
+                }
+                !modelReady -> "Нужна модель SA3 (1.12 ГБ) — нажми"
+                audioState.generationState is MusicGenerationState.Error -> "Ошибка SA3 — открой панель"
                 audioState.musicPlaying -> "${audioState.currentBpm} BPM · Зона ${audioState.hrZone}"
-                else -> "Адаптивный ритм · ${audioState.currentBpm} BPM"
+                else -> "Stable Audio 3 · ${audioState.currentBpm} BPM"
+            }
+            val subColor = when {
+                audioState.coachSpeaking -> LoKeeColors.Cyan
+                isDownloading || isGenerating -> LoKeeColors.VioletBright
+                !modelReady -> LoKeeColors.Amber
+                audioState.generationState is MusicGenerationState.Error -> LoKeeColors.Rose
+                else -> LoKeeColors.TextSecondary
             }
             Text(
                 text = subText,
-                color = if (audioState.coachSpeaking) LoKeeColors.Cyan else LoKeeColors.TextSecondary,
+                color = subColor,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

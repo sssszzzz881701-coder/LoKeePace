@@ -13,6 +13,8 @@ import com.lokeepace.app.model.CoachEventType
 import com.lokeepace.app.model.CoachMessage
 import com.lokeepace.app.model.CoachVoiceGender
 import com.lokeepace.app.model.IntervalBlock
+import com.lokeepace.app.model.ModelDownloadState
+import com.lokeepace.app.model.MusicGenerationState
 import com.lokeepace.app.model.MusicGenre
 import com.lokeepace.app.model.TrackFeedback
 import com.lokeepace.app.model.WorkoutGoal
@@ -26,6 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -38,7 +41,7 @@ import kotlin.math.abs
 
 /**
  * Управляет плавным приглушением музыки (Audio Ducking) на Android 14–17:
- * приглушает как встроенный ProceduralMusicEngine (1.0 -> 0.25),
+ * приглушает как встроенный StableAudio3Engine (1.0 -> 0.24),
  * так и сторонние плееры через AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK.
  */
 class AudioDuckingController(
@@ -397,14 +400,15 @@ class CoachRuleEngine {
 }
 
 /**
- * Единый координатор «Музыка + Голосовой тренер + Карта вкусов» в WorkoutForegroundService.
+ * Единый координатор «Локальная нейросеть SA3 + Голосовой тренер + Карта вкусов» в WorkoutForegroundService.
  */
 class AudioCoachCoordinator(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = AppPreferences(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val musicEngine = ProceduralMusicEngine()
+    private val modelManager = ModelDownloadManager(appContext)
+    private val musicEngine = StableAudio3Engine(modelManager)
     private val ruleEngine = CoachRuleEngine()
 
     private val _state = MutableStateFlow(loadInitialState())
@@ -434,6 +438,39 @@ class AudioCoachCoordinator(context: Context) {
             _state.update { it.copy(musicPlaying = false) }
         }
         scope.launch { voiceEngine.initialize(s.coachGender) }
+        scope.launch {
+            modelManager.state.collectLatest { mState ->
+                _state.update { cur ->
+                    val nextGen = if (mState is ModelDownloadState.Ready && cur.generationState is MusicGenerationState.NeedsModel) {
+                        MusicGenerationState.Idle
+                    } else {
+                        cur.generationState
+                    }
+                    cur.copy(modelState = mState, generationState = nextGen)
+                }
+            }
+        }
+        scope.launch {
+            musicEngine.isPlayingFlow.collectLatest { playing ->
+                _state.update { it.copy(musicPlaying = playing) }
+            }
+        }
+        scope.launch {
+            musicEngine.generationState.collectLatest { gState ->
+                _state.update { cur ->
+                    val nextLabel = if (gState is MusicGenerationState.Ready) {
+                        gState.trackName
+                    } else {
+                        cur.currentTrackLabel
+                    }
+                    cur.copy(
+                        generationState = gState,
+                        musicPlaying = musicEngine.isPlaying(),
+                        currentTrackLabel = nextLabel
+                    )
+                }
+            }
+        }
     }
 
     private fun loadInitialState(): AudioEngineState {
@@ -453,13 +490,40 @@ class AudioCoachCoordinator(context: Context) {
             coachHrLimitBpm = prefs.getCoachHrLimitBpm(),
             nightGenerationOnCharge = prefs.isNightMusicGenEnabled(),
             genreScores = prefs.getGenreTasteScores(),
-            vocalLikesBalance = prefs.getVocalTasteBalance()
+            vocalLikesBalance = prefs.getVocalTasteBalance(),
+            modelState = modelManager.state.value,
+            generationState = musicEngine.generationState.value,
+            engineNotice = musicEngine.engineNotice
         )
     }
 
     private fun buildTrackLabel(genre: MusicGenre, vocal: Boolean): String {
-        val mode = if (vocal) "с мелодией" else "инструментал"
+        val mode = if (vocal) "мелодия" else "инструментал"
         return "${genre.title} · $mode"
+    }
+
+    fun startModelDownload(wifiOnly: Boolean = true) {
+        modelManager.startDownload(wifiOnly = wifiOnly)
+    }
+
+    fun pauseModelDownload() {
+        modelManager.pauseDownload()
+    }
+
+    fun deleteLocalModel() {
+        musicEngine.stop()
+        musicEngine.trimMemory()
+        modelManager.deleteModels()
+        _state.update {
+            it.copy(
+                musicPlaying = false,
+                generationState = MusicGenerationState.NeedsModel
+            )
+        }
+    }
+
+    fun generateFreshTrack() {
+        musicEngine.generateFreshTrackNow()
     }
 
     fun setGenre(genre: MusicGenre) {
@@ -574,8 +638,8 @@ class AudioCoachCoordinator(context: Context) {
     fun onWorkoutStarted(initialSpeedKmh: Double) {
         ruleEngine.reset()
         val s = _state.value
-        val bpm = musicEngine.setSpeedKmh(initialSpeedKmh.toFloat())
-        if (s.musicEnabled) {
+        val bpm = musicEngine.setSpeedKmh(initialSpeedKmh)
+        if (s.musicEnabled && modelManager.isReady()) {
             musicEngine.start()
         }
         _state.update {
@@ -588,8 +652,8 @@ class AudioCoachCoordinator(context: Context) {
 
     fun onWorkoutTick(workout: WorkoutState) {
         val s = _state.value
-        val bpm = musicEngine.setSpeedKmh(workout.speedKmh.toFloat())
-        val zone = ProceduralMusicEngine.hrToZone(workout.heartRateBpm, s.coachHrLimitBpm)
+        val bpm = musicEngine.setSpeedKmh(workout.speedKmh)
+        val zone = MusicTempoMapper.hrToZone(workout.heartRateBpm, s.coachHrLimitBpm)
         musicEngine.setHeartRateZone(zone)
         if (bpm != s.currentBpm || zone != s.hrZone) {
             _state.update { it.copy(currentBpm = bpm, hrZone = zone) }
@@ -626,7 +690,7 @@ class AudioCoachCoordinator(context: Context) {
             musicEngine.stop()
             voiceEngine.stop()
             _state.update { it.copy(musicPlaying = false) }
-        } else if (_state.value.musicEnabled) {
+        } else if (_state.value.musicEnabled && modelManager.isReady()) {
             musicEngine.start()
             _state.update { it.copy(musicPlaying = musicEngine.isPlaying()) }
         }
@@ -634,6 +698,7 @@ class AudioCoachCoordinator(context: Context) {
 
     fun onWorkoutStopped() {
         musicEngine.stop()
+        musicEngine.trimMemory()
         _state.update { it.copy(musicPlaying = false) }
         if (_state.value.coachEnabled) {
             scope.launch {
@@ -648,6 +713,7 @@ class AudioCoachCoordinator(context: Context) {
     }
 
     fun release() {
+        modelManager.pauseDownload()
         musicEngine.release()
         voiceEngine.release()
         scope.cancel()

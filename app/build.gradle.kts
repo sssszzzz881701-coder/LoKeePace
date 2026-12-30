@@ -11,8 +11,12 @@ android {
         applicationId = "com.lokeepace.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.3.0 (0205-3012)"
+        versionCode = 9
+        versionName = "0.4.0 (0441-3012)"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
@@ -61,4 +65,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("androidx.health.connect:connect-client:1.1.0")
+
+    // Google LiteRT 2.5.0 (YNNPACK CPU backend) — replaces litert artifact directly (no duplicate litert dependency)
+    implementation("com.google.ai.edge.litert:litert-ynnpack:2.5.0")
 }

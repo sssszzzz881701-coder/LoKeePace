@@ -473,6 +473,10 @@ class MainActivity : ComponentActivity() {
                             onChangeHrLimit = { audioCoordinator.setCoachHrLimit(it) },
                             onPreviewCoach = { audioCoordinator.previewCoachVoice() },
                             onToggleNightGen = { audioCoordinator.setNightGenerationOnCharge(it) },
+                            onDownloadModel = { audioCoordinator.startModelDownload(wifiOnly = true) },
+                            onPauseDownload = { audioCoordinator.pauseModelDownload() },
+                            onDeleteModel = { audioCoordinator.deleteLocalModel() },
+                            onGenerateFreshTrack = { audioCoordinator.generateFreshTrack() },
                             onDismiss = { showMusicCoachSheet = false }
                         )
                     }

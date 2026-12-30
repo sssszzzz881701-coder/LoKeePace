@@ -1,3 +1,12 @@
+## 0.4.0 (0441-3012) — versionCode 9
+### Настоящая локальная нейросеть Stable Audio 3 Small Music (LiteRT 2.5.0)
+- **Полное удаление 8-битного синтезатора (`OPEN-003`)**: файл `ProceduralMusicEngine.kt` удалён безвозвратно. Введён чистый интерфейс `LocalMusicEngine.kt` и маппер темпа/промптов `MusicTempoMapper.kt`.
+- **Нейросетевой движок `StableAudio3Engine.kt` на Google LiteRT 2.5.0 (`litert-ynnpack:2.5.0`)**: 3-стадийный локальный пайплайн (`T5Gemma fp16` → `SA3 Small Music DiT w8a8`, 8 шагов pingpong rectified flow → тайловый декодер `SAME-S dec_w8a8` с `TRIM=16`), студийное стерео `44.1 кГц` WAV, плоский профиль RAM (~0.8 ГБ), предгенерация следующего трека в фоне и плавный Audio Ducking под голос тренера (25 мс вниз / 220 мс вверх).
+- **Чистый Kotlin-токенизатор (`SentencePieceBpeTokenizer.kt`)**: встроенный protobuf-парсер `ModelProto` + BPE merge + `<0xXX>` byte fallback без C++/NDK, чтобы гарантировать быструю и стабильную облачную сборку в StarForge Air (`arm64-v8a`).
+- **Умный менеджер загрузки весов (`ModelDownloadManager.kt`)**: скачивание 4 пиннованных файлов (`1,201,501,987` Б ≈ `1.12 ГБ`) с Hugging Face только по Wi-Fi (`NET_CAPABILITY_NOT_METERED`), проверка свободного места `StatFs` (+250 МБ запаса), докачка по `HTTP Range` и атомарное сохранение `.part` → целевой файл.
+- **Обновлённый OLED Liquid Glass UI (`MusicCoachPill.kt`, `MusicCoachSheet.kt`)**: честные статусы загрузки/генерации, детерминированный прогресс-бар в МБ и скорости, кнопки «Скачать по Wi-Fi», «Пауза / Продолжить», «Сгенерировать трек», «Удалить 1.12 ГБ» и атрибуция `Powered by Stability AI`.
+- **Права и ProGuard**: в `AndroidManifest.xml` добавлены `INTERNET` и `ACCESS_NETWORK_STATE`; в `proguard-rules.pro` добавлено сохранение `com.google.ai.edge.litert.**`.
+
 ## 0.3.0 (0205-3012) — versionCode 8
 ### Музыка + Голосовой тренер-наблюдатель (интерактивный шаблон)
 - **Процедурный адаптивный синтезатор (`ProceduralMusicEngine.kt`)**: чистый `AudioTrack` без внешних зависимостей, 4 жанра (`Рок`, `Хард-рок`, `Поп`, `Drum & Bass`), переключатель вокальной мелодии / инструментала, плавная смена BPM по скорости дорожки без искажения тональности и реакция слоёв на зону пульса.

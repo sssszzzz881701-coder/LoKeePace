@@ -1,3 +1,5 @@
 -keep class com.lokeepace.app.model.** { *; }
 -keep class com.lokeepace.app.debug.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
 -dontwarn androidx.health.connect.**
+-dontwarn com.google.ai.edge.litert.**

@@ -18,17 +18,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -46,13 +52,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.lokeepace.app.audio.ProceduralMusicEngine
 import com.lokeepace.app.model.AudioEngineState
 import com.lokeepace.app.model.CoachVoiceGender
+import com.lokeepace.app.model.ModelDownloadState
+import com.lokeepace.app.model.MusicGenerationState
 import com.lokeepace.app.model.MusicGenre
 import com.lokeepace.app.model.TrackFeedback
 import com.lokeepace.app.ui.theme.LoKeeColors
 import com.lokeepace.app.ui.theme.luminousBorder
+import java.util.Locale
 
 @Composable
 fun MusicCoachSheet(
@@ -68,6 +76,10 @@ fun MusicCoachSheet(
     onChangeHrLimit: (Int) -> Unit,
     onPreviewCoach: () -> Unit,
     onToggleNightGen: (Boolean) -> Unit,
+    onDownloadModel: () -> Unit,
+    onPauseDownload: () -> Unit,
+    onDeleteModel: () -> Unit,
+    onGenerateFreshTrack: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -82,7 +94,7 @@ fun MusicCoachSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 20.dp)
-                .heightIn(max = 720.dp)
+                .heightIn(max = 740.dp)
                 .clip(cardShape)
                 .background(glassBg)
                 .luminousBorder(cardShape, topColor = LoKeeColors.BorderTopSpecular)
@@ -125,7 +137,7 @@ fun MusicCoachSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "Адаптивный ритм под скорость и пульс",
+                            "Локальная нейросеть Stable Audio 3 · 44.1 кГц",
                             color = LoKeeColors.TextSecondary,
                             fontSize = 11.5.sp,
                             maxLines = 2,
@@ -150,7 +162,18 @@ fun MusicCoachSheet(
                 }
             }
 
+            // Local Neural Model Card (Stable Audio 3 Small Music on LiteRT 2.5.0)
+            LocalModelManagerCard(
+                modelState = audioState.modelState,
+                generationState = audioState.generationState,
+                onDownloadModel = onDownloadModel,
+                onPauseDownload = onPauseDownload,
+                onDeleteModel = onDeleteModel,
+                onGenerateFreshTrack = onGenerateFreshTrack
+            )
+
             // Live Transport Card
+            val modelReady = audioState.modelState is ModelDownloadState.Ready
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -178,12 +201,16 @@ fun MusicCoachSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (audioState.isDucked) {
-                                "${audioState.currentBpm} BPM · Приглушено для тренера"
-                            } else {
-                                "${audioState.currentBpm} BPM · Зона пульса ${audioState.hrZone}/5"
+                            text = when {
+                                audioState.isDucked -> "${audioState.currentBpm} BPM · Приглушено для тренера"
+                                !modelReady -> "Сначала скачай локальную модель SA3 выше"
+                                else -> "${audioState.currentBpm} BPM · Зона пульса ${audioState.hrZone}/4"
                             },
-                            color = if (audioState.isDucked) LoKeeColors.Cyan else LoKeeColors.Mint,
+                            color = when {
+                                audioState.isDucked -> LoKeeColors.Cyan
+                                !modelReady -> LoKeeColors.Amber
+                                else -> LoKeeColors.Mint
+                            },
                             fontSize = 12.sp
                         )
                     }
@@ -193,23 +220,38 @@ fun MusicCoachSheet(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .background(LoKeeColors.SurfaceElevated)
-                                .clickable { onNextVariation() },
+                                .clickable(enabled = modelReady) { onNextVariation() },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.SkipNext, "Другой рисунок", tint = LoKeeColors.TextPrimary, modifier = Modifier.size(20.dp))
+                            Icon(
+                                Icons.Rounded.SkipNext,
+                                "Сгенерировать новый трек",
+                                tint = if (modelReady) LoKeeColors.TextPrimary else LoKeeColors.TextSecondary.copy(alpha = 0.45f),
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         Box(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(if (audioState.musicPlaying) LoKeeColors.Mint else LoKeeColors.Violet)
-                                .clickable { onTogglePlay() },
+                                .background(
+                                    when {
+                                        !modelReady -> LoKeeColors.SurfaceElevated
+                                        audioState.musicPlaying -> LoKeeColors.Mint
+                                        else -> LoKeeColors.Violet
+                                    }
+                                )
+                                .clickable(enabled = modelReady) { onTogglePlay() },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 if (audioState.musicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = LoKeeColors.MintInk,
+                                tint = when {
+                                    !modelReady -> LoKeeColors.TextSecondary.copy(alpha = 0.5f)
+                                    audioState.musicPlaying -> LoKeeColors.MintInk
+                                    else -> LoKeeColors.TextPrimary
+                                },
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -293,7 +335,7 @@ fun MusicCoachSheet(
                 }
 
                 Text(
-                    ProceduralMusicEngine.DEMO_SYNTH_DISCLAIMER,
+                    audioState.engineNotice,
                     color = LoKeeColors.TextSecondary,
                     fontSize = 10.5.sp
                 )
@@ -357,7 +399,7 @@ fun MusicCoachSheet(
                 }
             }
 
-            // Vocal vs Instrumental
+            // Lead Melody vs Pure Backing
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -368,9 +410,13 @@ fun MusicCoachSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Вокальная мелодия", color = LoKeeColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Ведущая мелодия", color = LoKeeColors.TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (audioState.vocalMelodyEnabled) "Включена (лид-линия / вокал)" else "Чистый инструментал без голоса",
+                        if (audioState.vocalMelodyEnabled) {
+                            "Выразительный лид-инструмент (SA3 инструментал)"
+                        } else {
+                            "Плотный ритм-фон без яркой мелодии"
+                        },
                         color = LoKeeColors.TextSecondary,
                         fontSize = 11.5.sp
                     )
@@ -518,7 +564,7 @@ fun MusicCoachSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Ночная генерация на зарядке", color = LoKeeColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Заготовка для ACE-Step 1.5 / облачного кэша по твоей карте вкусов",
+                        "Заготовка для ночного кэша новых треков SA3 по твоей карте вкусов",
                         color = LoKeeColors.TextSecondary,
                         fontSize = 11.sp
                     )
@@ -532,5 +578,243 @@ fun MusicCoachSheet(
 
             Spacer(Modifier.height(2.dp))
         }
+    }
+}
+
+@Composable
+private fun LocalModelManagerCard(
+    modelState: ModelDownloadState,
+    generationState: MusicGenerationState,
+    onDownloadModel: () -> Unit,
+    onPauseDownload: () -> Unit,
+    onDeleteModel: () -> Unit,
+    onGenerateFreshTrack: () -> Unit
+) {
+    val accentColor = when (modelState) {
+        is ModelDownloadState.Ready -> LoKeeColors.Mint
+        is ModelDownloadState.Downloading, is ModelDownloadState.Verifying -> LoKeeColors.VioletBright
+        is ModelDownloadState.Failed -> LoKeeColors.Rose
+        else -> LoKeeColors.Amber
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(LoKeeColors.SurfaceCard)
+            .luminousBorder(RoundedCornerShape(20.dp), topColor = accentColor.copy(alpha = 0.45f))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = when (modelState) {
+                        is ModelDownloadState.Ready -> Icons.Rounded.CheckCircle
+                        is ModelDownloadState.Failed -> Icons.Rounded.WarningAmber
+                        else -> Icons.Rounded.CloudDownload
+                    },
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Stable Audio 3 Small Music",
+                        color = LoKeeColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when (modelState) {
+                            is ModelDownloadState.NotDownloaded -> "Веса не загружены · 1.12 ГБ (только по Wi-Fi)"
+                            is ModelDownloadState.Paused -> {
+                                val doneMb = modelState.downloadedBytes / (1024 * 1024)
+                                val totalMb = (modelState.totalBytes / (1024 * 1024)).coerceAtLeast(1)
+                                "Пауза · $doneMb из $totalMb МБ (докачка сохранена)"
+                            }
+                            is ModelDownloadState.Downloading -> {
+                                val doneMb = modelState.downloadedBytes / (1024 * 1024)
+                                val totalMb = (modelState.totalBytes / (1024 * 1024)).coerceAtLeast(1)
+                                val speedMb = modelState.bytesPerSec / (1024f * 1024f)
+                                val speedStr = if (speedMb > 0.05f) {
+                                    String.format(Locale.US, " · %.1f МБ/с", speedMb)
+                                } else ""
+                                "Скачивание ${modelState.currentFileName}: $doneMb/$totalMb МБ$speedStr"
+                            }
+                            is ModelDownloadState.Verifying -> "Проверка целостности файлов…"
+                            is ModelDownloadState.Ready -> "Готова локально · LiteRT 2.5.0 (w8a8)"
+                            is ModelDownloadState.Failed -> modelState.reason
+                        },
+                        color = if (modelState is ModelDownloadState.Failed) LoKeeColors.Rose else LoKeeColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // Deterministic download progress bar
+        when (modelState) {
+            is ModelDownloadState.Downloading -> {
+                val frac = (modelState.downloadedBytes.toFloat() / modelState.totalBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    color = LoKeeColors.VioletBright,
+                    trackColor = LoKeeColors.TrackDark
+                )
+            }
+            is ModelDownloadState.Paused -> {
+                val frac = (modelState.downloadedBytes.toFloat() / modelState.totalBytes.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    color = LoKeeColors.Amber,
+                    trackColor = LoKeeColors.TrackDark
+                )
+            }
+            else -> Unit
+        }
+
+        // Generation progress bar when generating a track
+        if (generationState is MusicGenerationState.Generating) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "${generationState.stage} (${(generationState.progress * 100).toInt()}%)",
+                    color = LoKeeColors.VioletBright,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LinearProgressIndicator(
+                    progress = { generationState.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                    color = LoKeeColors.Mint,
+                    trackColor = LoKeeColors.TrackDark
+                )
+            }
+        } else if (generationState is MusicGenerationState.Error) {
+            Text(
+                generationState.message,
+                color = LoKeeColors.Rose,
+                fontSize = 11.5.sp
+            )
+        }
+
+        // Action buttons
+        when (modelState) {
+            is ModelDownloadState.NotDownloaded, is ModelDownloadState.Failed -> {
+                Button(
+                    onClick = onDownloadModel,
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LoKeeColors.Violet,
+                        contentColor = LoKeeColors.TextPrimary
+                    )
+                ) {
+                    Icon(Icons.Rounded.CloudDownload, null, modifier = Modifier.size(17.dp))
+                    Text("  Скачать по Wi-Fi (1.12 ГБ)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+            is ModelDownloadState.Downloading -> {
+                Button(
+                    onClick = onPauseDownload,
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LoKeeColors.SurfaceElevated,
+                        contentColor = LoKeeColors.TextPrimary
+                    )
+                ) {
+                    Icon(Icons.Rounded.Pause, null, modifier = Modifier.size(17.dp))
+                    Text("  Пауза загрузки", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+            }
+            is ModelDownloadState.Paused -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onDownloadModel,
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LoKeeColors.Violet,
+                            contentColor = LoKeeColors.TextPrimary
+                        )
+                    ) {
+                        Text("Продолжить", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
+                    Button(
+                        onClick = onDeleteModel,
+                        modifier = Modifier.height(40.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LoKeeColors.SurfaceElevated,
+                            contentColor = LoKeeColors.Rose
+                        )
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, "Удалить", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            is ModelDownloadState.Verifying -> Unit
+            is ModelDownloadState.Ready -> {
+                val busy = generationState is MusicGenerationState.Generating
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onGenerateFreshTrack,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f).height(40.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LoKeeColors.Mint,
+                            contentColor = LoKeeColors.MintInk
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(17.dp))
+                        Text(
+                            if (busy) "  Генерация…" else "  Сгенерировать трек",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                    Button(
+                        onClick = onDeleteModel,
+                        enabled = !busy,
+                        modifier = Modifier.height(40.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LoKeeColors.SurfaceElevated,
+                            contentColor = LoKeeColors.Rose
+                        )
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, "Удалить 1.12 ГБ", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
+        Text(
+            "100% локально без интернета после загрузки. Первый запуск собирает кэш весов XNNPACK. Powered by Stability AI.",
+            color = LoKeeColors.TextSecondary,
+            fontSize = 10.sp
+        )
     }
 }
