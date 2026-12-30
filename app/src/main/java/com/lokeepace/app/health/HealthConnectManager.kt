@@ -99,29 +99,19 @@ class HealthConnectManager(private val context: Context) {
         }
     }.getOrNull()
 
-    private fun clampInstant(epochMs: Long, min: Instant, max: Instant): Instant {
-        val inst = Instant.ofEpochMilli(epochMs)
-        return when {
-            inst.isBefore(min) -> min
-            inst.isAfter(max) -> max
-            else -> inst
-        }
-    }
-
     suspend fun writeWorkout(
         state: WorkoutState,
         hrSamples: List<Pair<Long, Long>>,
-        speedSamples: List<Pair<Long, Double>> = emptyList(),
         startTime: Instant,
         endTime: Instant,
         writeEnabledByUser: Boolean
     ): Result<String> = runCatching {
         // Hard Zero-Write Guard for DEMO mode
         if (state.demoMode) {
-            return@runCatching "Демо завершено (в Здоровье не пишется)"
+            return@runCatching "Демо завершено (в Health Connect не пишется)"
         }
         if (!writeEnabledByUser) {
-            return@runCatching "Сохранено локально (запись в Здоровье выключена)"
+            return@runCatching "Сохранено локально (запись в Health Connect выключена)"
         }
         if (!isAvailable()) error("недоступен на устройстве")
         val client = HealthConnectClient.getOrCreate(context)
@@ -188,26 +178,7 @@ class HealthConnectManager(private val context: Context) {
                 metadata = metadata
             )
         }
-
-        val validSpeedSamples = speedSamples.filter { it.second > 0.0 }
-        if (validSpeedSamples.isNotEmpty()) {
-            val downsampled = validSpeedSamples.filterIndexed { idx, _ ->
-                idx % 5 == 0 || idx == validSpeedSamples.lastIndex
-            }
-            records += SpeedRecord(
-                startTime = startTime,
-                startZoneOffset = zoneOffset,
-                endTime = safeEnd,
-                endZoneOffset = zoneOffset,
-                samples = downsampled.map { (epochMs, kmh) ->
-                    SpeedRecord.Sample(
-                        time = clampInstant(epochMs, startTime, safeEnd),
-                        speed = Velocity.kilometersPerHour(kmh)
-                    )
-                },
-                metadata = metadata
-            )
-        } else if (effectiveSpeedKmh > 0.0) {
+        if (effectiveSpeedKmh > 0.0) {
             records += SpeedRecord(
                 startTime = startTime,
                 startZoneOffset = zoneOffset,
@@ -222,12 +193,9 @@ class HealthConnectManager(private val context: Context) {
                 metadata = metadata
             )
         }
-
         if (hrSamples.isNotEmpty()) {
             // Downsample to <= 1 sample per 5 sec
-            val downsampled = hrSamples.filterIndexed { idx, _ ->
-                idx % 5 == 0 || idx == hrSamples.lastIndex
-            }
+            val downsampled = hrSamples.filterIndexed { idx, _ -> idx % 5 == 0 || idx == hrSamples.lastIndex }
             records += HeartRateRecord(
                 startTime = startTime,
                 startZoneOffset = zoneOffset,
@@ -235,7 +203,7 @@ class HealthConnectManager(private val context: Context) {
                 endZoneOffset = zoneOffset,
                 samples = downsampled.map { (epochMs, bpm) ->
                     HeartRateRecord.Sample(
-                        time = clampInstant(epochMs, startTime, safeEnd),
+                        time = Instant.ofEpochMilli(epochMs),
                         beatsPerMinute = bpm
                     )
                 },
@@ -244,6 +212,6 @@ class HealthConnectManager(private val context: Context) {
         }
 
         client.insertRecords(records)
-        "Сохранено в Здоровье (${state.steps} шаг., %.2f км, %.1f км/ч)".format(state.distanceKm, effectiveSpeedKmh)
+        "Сохранено в Health Connect (${state.steps} шагов, %.2f км)".format(state.distanceKm)
     }
 }
