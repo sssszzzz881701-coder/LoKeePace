@@ -111,7 +111,7 @@ fun WorkoutScreen(
     if (remoteUiMode == RemoteUiMode.FULLSCREEN_HUD) {
         FullscreenRemoteHud(
             state = state,
-            onExit = { onSetRemoteMode(RemoteUiMode.TOP_THIRD_DOCK) },
+            onExit = { onSetRemoteMode(RemoteUiMode.NONE) },
             onEnterPip = onEnterPip,
             onStart = { onStartWorkout(!state.treadmillConnected) },
             onPauseResume = onPauseResume,
@@ -182,6 +182,7 @@ fun WorkoutScreen(
                 HeroQuickStartCard(
                     todayKcal = todayKcal + state.caloriesKcal,
                     goalKcal = dailyKcalGoal,
+                    treadmillConnected = state.treadmillConnected,
                     lastSyncMsg = state.lastHealthSyncMessage,
                     onQuickStart = { onStartWorkout(!state.treadmillConnected) },
                     onOpenFullscreen = { onSetRemoteMode(RemoteUiMode.FULLSCREEN_HUD) },
@@ -248,6 +249,7 @@ fun WorkoutScreen(
 private fun HeroQuickStartCard(
     todayKcal: Int,
     goalKcal: Int,
+    treadmillConnected: Boolean,
     lastSyncMsg: String?,
     onQuickStart: () -> Unit,
     onOpenFullscreen: () -> Unit,
@@ -335,7 +337,8 @@ private fun HeroQuickStartCard(
                     .height(54.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(LoKeeColors.Mint)
-                    .clickable { onQuickStart() },
+                    .clickable { onQuickStart() }
+                    .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -348,14 +351,35 @@ private fun HeroQuickStartCard(
                         tint = LoKeeColors.MintInk,
                         modifier = Modifier.size(22.dp)
                     )
-                    Text(
-                        text = "Быстрый старт",
-                        softWrap = false,
-                        color = LoKeeColors.MintInk,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
+                    if (treadmillConnected) {
+                        Text(
+                            text = "Быстрый старт",
+                            softWrap = false,
+                            color = LoKeeColors.MintInk,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = "Демо-старт",
+                                softWrap = false,
+                                color = LoKeeColors.MintInk,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "без дорожки",
+                                softWrap = false,
+                                color = LoKeeColors.MintInk.copy(alpha = 0.78f),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 
@@ -683,7 +707,7 @@ private fun LiveWorkoutHudCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (state.demoMode) "ДЕМО · ТЕСТОВЫЙ РЕЖИМ" else "АКТИВНАЯ ТРЕНИРОВКА",
+                text = if (state.demoMode) "ДЕМО · БЕЗ ДОРОЖКИ" else "АКТИВНАЯ ТРЕНИРОВКА",
                 color = LoKeeColors.Mint,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -987,7 +1011,7 @@ private fun TopThirdRemoteDock(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (isActive) "Стоп" else "Старт",
+                    text = if (isActive) "Стоп" else if (state.treadmillConnected) "Старт" else "Демо",
                     color = if (isActive) LoKeeColors.OnRose else LoKeeColors.OnMint,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -1031,7 +1055,6 @@ private fun FullscreenRemoteHud(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Header with weight(1f) so right pills never overflow
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1096,7 +1119,6 @@ private fun FullscreenRemoteHud(
             }
         }
 
-        // Central Speed Controller
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1146,7 +1168,6 @@ private fun FullscreenRemoteHud(
                 }
             }
 
-            // Live Telemetry Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1163,7 +1184,6 @@ private fun FullscreenRemoteHud(
             }
         }
 
-        // Speed Presets & Start/Pause/Stop
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.forEach { sp ->
@@ -1208,9 +1228,9 @@ private fun FullscreenRemoteHud(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Старт",
+                            text = if (state.treadmillConnected) "Старт" else "Демо-старт (без дорожки)",
                             color = LoKeeColors.OnMint,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false

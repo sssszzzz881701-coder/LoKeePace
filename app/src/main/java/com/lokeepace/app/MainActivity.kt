@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -17,22 +18,35 @@ import android.util.Rational
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +75,7 @@ import com.lokeepace.app.data.HomeContentCatalog
 import com.lokeepace.app.data.IconSwitcher
 import com.lokeepace.app.debug.CrashLogger
 import com.lokeepace.app.health.HealthConnectManager
+import com.lokeepace.app.model.AppIconStyle
 import com.lokeepace.app.model.AppTab
 import com.lokeepace.app.model.GoalType
 import com.lokeepace.app.model.NavCapsuleStyle
@@ -65,8 +85,10 @@ import com.lokeepace.app.model.WorkoutGoal
 import com.lokeepace.app.model.WorkoutPhase
 import com.lokeepace.app.model.WorkoutState
 import com.lokeepace.app.service.WorkoutForegroundService
+import com.lokeepace.app.ui.components.DemoPageVeil
 import com.lokeepace.app.ui.components.FloatingNavCapsule
 import com.lokeepace.app.ui.components.LaunchSplashOverlay
+import com.lokeepace.app.ui.components.LoKeeIconMark
 import com.lokeepace.app.ui.screens.BleConnectionDialog
 import com.lokeepace.app.ui.screens.ChallengesScreen
 import com.lokeepace.app.ui.screens.CrashLogsDialog
@@ -81,6 +103,7 @@ import com.lokeepace.app.ui.screens.WorkoutScreen
 import com.lokeepace.app.ui.theme.LoKeeColors
 import com.lokeepace.app.ui.theme.LoKeeTheme
 import com.lokeepace.app.ui.theme.linkHealthColor
+import com.lokeepace.app.ui.theme.luminousBorder
 import com.lokeepace.app.ui.theme.oledAmbientBackdrop
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -148,8 +171,12 @@ class MainActivity : ComponentActivity() {
             )
         )
 
+        val dm = resources.displayMetrics
+        val topHintRect = Rect(0, 0, dm.widthPixels, (dm.heightPixels * 0.28f).toInt().coerceAtLeast(100))
+
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 10))
+            .setSourceRectHint(topHintRect)
             .setActions(actions)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -230,6 +257,12 @@ class MainActivity : ComponentActivity() {
                     healthAuthorized = granted.containsAll(healthManager.writePermissions)
                 }
 
+                // Back gesture in Fullscreen HUD returns to the main screen instead of minimizing app
+                BackHandler(enabled = remoteUiMode == RemoteUiMode.FULLSCREEN_HUD) {
+                    remoteUiMode = RemoteUiMode.NONE
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+
                 // Update system PiP params only when workout phase changes (zero per-second overhead)
                 LaunchedEffect(workoutState.phase) {
                     runCatching { setPictureInPictureParams(buildPipParams(workoutState.phase)) }
@@ -255,7 +288,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (isInPipModeState) {
-                    PipCompactHud(state = workoutState)
+                    PipCompactHud(state = workoutState, activeIconStyle = iconStyle)
                     return@LoKeeTheme
                 }
 
@@ -376,43 +409,52 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onChangeSpeed = { delta -> WorkoutForegroundService.adjustTargetSpeed(this@MainActivity, delta) }
                             )
-                            AppTab.PLANS -> PlansScreen(
-                                state = workoutState,
-                                activeIconStyle = iconStyle,
-                                onStartBlocks = { _, blocks ->
-                                    WorkoutForegroundService.prepareGoal(null)
-                                    WorkoutForegroundService.prepareIntervals(blocks)
-                                    val mins = (blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
-                                    selectedTab = AppTab.WORKOUT
-                                    startWorkoutWithTarget(!workoutState.treadmillConnected, mins)
-                                },
-                                onOpenBleSheet = {
-                                    showBleDialog = true
-                                    ble.startScan()
-                                },
-                                onOpenSettings = { showSettingsDialog = true }
-                            )
-                            AppTab.CHALLENGES -> ChallengesScreen(
-                                state = workoutState,
-                                activeIconStyle = iconStyle,
-                                onOpenBleSheet = {
-                                    showBleDialog = true
-                                    ble.startScan()
-                                },
-                                onOpenSettings = { showSettingsDialog = true }
-                            )
-                            AppTab.STATS -> StatsScreen(
-                                state = workoutState,
-                                activeIconStyle = iconStyle,
-                                todayTotals = todayTotals,
-                                weekPoints = weekPoints,
-                                dailyKcalGoal = prefs.getDailyKcalGoal(),
-                                onOpenBleSheet = {
-                                    showBleDialog = true
-                                    ble.startScan()
-                                },
-                                onOpenSettings = { showSettingsDialog = true }
-                            )
+                            AppTab.PLANS -> Box(Modifier.fillMaxSize()) {
+                                PlansScreen(
+                                    state = workoutState,
+                                    activeIconStyle = iconStyle,
+                                    onStartBlocks = { _, blocks ->
+                                        WorkoutForegroundService.prepareGoal(null)
+                                        WorkoutForegroundService.prepareIntervals(blocks)
+                                        val mins = (blocks.sumOf { it.durationSec } / 60).coerceAtLeast(1)
+                                        selectedTab = AppTab.WORKOUT
+                                        startWorkoutWithTarget(!workoutState.treadmillConnected, mins)
+                                    },
+                                    onOpenBleSheet = {
+                                        showBleDialog = true
+                                        ble.startScan()
+                                    },
+                                    onOpenSettings = { showSettingsDialog = true }
+                                )
+                                DemoPageVeil()
+                            }
+                            AppTab.CHALLENGES -> Box(Modifier.fillMaxSize()) {
+                                ChallengesScreen(
+                                    state = workoutState,
+                                    activeIconStyle = iconStyle,
+                                    onOpenBleSheet = {
+                                        showBleDialog = true
+                                        ble.startScan()
+                                    },
+                                    onOpenSettings = { showSettingsDialog = true }
+                                )
+                                DemoPageVeil()
+                            }
+                            AppTab.STATS -> Box(Modifier.fillMaxSize()) {
+                                StatsScreen(
+                                    state = workoutState,
+                                    activeIconStyle = iconStyle,
+                                    todayTotals = todayTotals,
+                                    weekPoints = weekPoints,
+                                    dailyKcalGoal = prefs.getDailyKcalGoal(),
+                                    onOpenBleSheet = {
+                                        showBleDialog = true
+                                        ble.startScan()
+                                    },
+                                    onOpenSettings = { showSettingsDialog = true }
+                                )
+                                DemoPageVeil()
+                            }
                         }
                     }
 
@@ -588,99 +630,243 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun PipCompactHud(state: WorkoutState) {
+private fun PipCompactHud(
+    state: WorkoutState,
+    activeIconStyle: AppIconStyle
+) {
     val mins = state.elapsedSeconds / 60
     val secs = state.elapsedSeconds % 60
     val displaySpeed = if (state.speedKmh > 0.0) state.speedKmh else state.targetSpeedKmh
+    val isRunning = state.phase == WorkoutPhase.RUNNING && displaySpeed > 0.0
+    val panelShape = remember { RoundedCornerShape(12.dp) }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(LoKeeColors.BgPureBlack)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        val isExpanded = maxWidth >= 250.dp
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
+            // Top bar: Logo only when compact, Logo + LoKeePace when expanded
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(linkHealthColor(state.connectionStatus.treadmill.health))
-                )
-                Text(
-                    text = if (state.phase == WorkoutPhase.PAUSED) "ПАУЗА" else "LOKEEPACE",
-                    color = if (state.phase == WorkoutPhase.PAUSED) LoKeeColors.Amber else LoKeeColors.Mint,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    LoKeeIconMark(
+                        style = activeIconStyle,
+                        size = if (isExpanded) 18.dp else 15.dp,
+                        animated = false
+                    )
+                    if (isExpanded) {
+                        Text(
+                            text = "LoKeePace",
+                            color = LoKeeColors.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(linkHealthColor(state.connectionStatus.treadmill.health))
+                    )
+                }
+                if (state.phase == WorkoutPhase.PAUSED) {
+                    Text(
+                        text = "ПАУЗА",
+                        color = LoKeeColors.Amber,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Main content: Left/Center Speed + Animated Treadmill | Right Vertical Metrics Stack
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    horizontalAlignment = if (isExpanded) Alignment.CenterHorizontally else Alignment.Start,
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f", displaySpeed),
+                            color = LoKeeColors.MintBright,
+                            fontSize = if (isExpanded) 34.sp else 25.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "км/ч",
+                            color = LoKeeColors.TextSecondary,
+                            fontSize = if (isExpanded) 11.sp else 9.5.sp,
+                            modifier = Modifier.padding(bottom = if (isExpanded) 6.dp else 4.dp),
+                            maxLines = 1
+                        )
+                    }
+
+                    AnimatedTreadmillMini(
+                        speedKmh = displaySpeed,
+                        isRunning = isRunning,
+                        modifier = Modifier
+                            .fillMaxWidth(if (isExpanded) 0.85f else 0.96f)
+                            .height(if (isExpanded) 44.dp else 32.dp)
+                    )
+                }
+
+                // Right vertical metrics stack: Heart Rate -> Steps -> Time -> Distance
+                Column(
+                    modifier = Modifier
+                        .clip(panelShape)
+                        .background(Color(0xFF14181D))
+                        .luminousBorder(panelShape, topColor = Color(0x28FFFFFF))
+                        .padding(horizontal = if (isExpanded) 10.dp else 7.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(if (isExpanded) 4.dp else 2.dp)
+                ) {
+                    Text(
+                        text = if (state.heartRateBpm > 0) "♥ ${state.heartRateBpm}" else "♥ —",
+                        color = LoKeeColors.Coral,
+                        fontSize = if (isExpanded) 13.sp else 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "${state.steps} ш",
+                        color = LoKeeColors.Cyan,
+                        fontSize = if (isExpanded) 11.5.sp else 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "%02d:%02d".format(mins, secs),
+                        color = LoKeeColors.TextPrimary,
+                        fontSize = if (isExpanded) 11.5.sp else 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.2f км", state.distanceKm),
+                        color = LoKeeColors.VioletBright,
+                        fontSize = if (isExpanded) 11.5.sp else 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedTreadmillMini(
+    speedKmh: Double,
+    isRunning: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val durationMs = (1400.0 / speedKmh.coerceIn(1.0, 14.0)).toInt().coerceIn(160, 1400)
+    val phase = if (isRunning) {
+        val transition = rememberInfiniteTransition(label = "treadmillBelt")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = durationMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "beltPhase"
+        )
+        animated
+    } else {
+        0f
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val deckTop = h * 0.62f
+        val deckHeight = h * 0.30f
+        val deckLeft = w * 0.06f
+        val deckRight = w * 0.94f
+
+        // Handrail post & console bar (RFX T340F silhouette)
+        val postBaseX = deckRight - w * 0.14f
+        val postTopX = deckRight - w * 0.04f
+        val postTopY = h * 0.14f
+        drawLine(
+            color = Color(0xFF8C97A4),
+            start = Offset(postBaseX, deckTop),
+            end = Offset(postTopX, postTopY),
+            strokeWidth = 3.2f,
+            cap = StrokeCap.Round
+        )
+        // Console top lip
+        drawLine(
+            color = LoKeeColors.MintBright,
+            start = Offset(postTopX - w * 0.16f, postTopY),
+            end = Offset(postTopX + w * 0.03f, postTopY),
+            strokeWidth = 3.6f,
+            cap = StrokeCap.Round
+        )
+
+        // Running deck base
+        drawRoundRect(
+            color = Color(0xFF1F262E),
+            topLeft = Offset(deckLeft, deckTop),
+            size = Size(deckRight - deckLeft, deckHeight),
+            cornerRadius = CornerRadius(deckHeight / 2f, deckHeight / 2f)
+        )
+
+        // Moving belt chevrons / dashes scrolling right-to-left
+        val beltInnerLeft = deckLeft + 6f
+        val beltInnerRight = deckRight - 6f
+        val beltSpan = (beltInnerRight - beltInnerLeft).coerceAtLeast(10f)
+        val dashCount = 5
+        val spacing = beltSpan / dashCount
+        val dashY = deckTop + deckHeight * 0.5f
+
+        for (i in 0 until dashCount) {
+            val rawOffset = ((i - phase) * spacing)
+            val x = beltInnerLeft + ((rawOffset % beltSpan) + beltSpan) % beltSpan
+            val dashEnd = (x + spacing * 0.42f).coerceAtMost(beltInnerRight)
+            if (dashEnd > x) {
+                drawLine(
+                    color = if (isRunning) LoKeeColors.MintBright else Color(0xFF4D5866),
+                    start = Offset(x, dashY),
+                    end = Offset(dashEnd, dashY),
+                    strokeWidth = 2.8f,
+                    cap = StrokeCap.Round
                 )
             }
-            Text(
-                text = "%02d:%02d".format(mins, secs),
-                color = LoKeeColors.TextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = String.format(Locale.US, "%.1f", displaySpeed),
-                    color = LoKeeColors.MintBright,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1
-                )
-                Text(
-                    text = "км/ч",
-                    color = LoKeeColors.TextSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(bottom = 5.dp),
-                    maxLines = 1
-                )
-            }
-            Text(
-                text = if (state.heartRateBpm > 0) "♥ ${state.heartRateBpm}" else "♥ —",
-                color = LoKeeColors.Coral,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = String.format(Locale.US, "%.2f км", state.distanceKm),
-                color = LoKeeColors.VioletBright,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-            Text(
-                text = "${state.steps} шаг.",
-                color = LoKeeColors.Cyan,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
         }
     }
 }

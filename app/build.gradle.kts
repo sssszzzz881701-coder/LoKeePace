@@ -11,8 +11,8 @@ android {
         applicationId = "com.lokeepace.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.5.0 (0258-3112)"
+        versionCode = 12
+        versionName = "0.5.1 (0325-3112)"
     }
 
     buildTypes {
