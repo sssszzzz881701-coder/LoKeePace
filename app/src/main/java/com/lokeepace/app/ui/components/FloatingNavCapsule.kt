@@ -75,18 +75,19 @@ private class GentleCapsuleHaptics(context: Context) {
         vibrator != null && vibrator.hasVibrator() && vibrator.hasAmplitudeControl()
     }.getOrDefault(false)
 
-    private val slideEffect: VibrationEffect? = if (!canVibrate || vibrator == null) {
+    private val slideEffect: VibrationEffect? = if (!canVibrate) {
         null
     } else {
-        runCatching {
+        val v = vibrator
+        if (v == null) null else runCatching {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK) ->
+                    v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK) ->
                     VibrationEffect.startComposition()
                         .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.22f)
                         .compose()
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK) ->
+                    v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK) ->
                     VibrationEffect.startComposition()
                         .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.18f)
                         .compose()
@@ -95,13 +96,14 @@ private class GentleCapsuleHaptics(context: Context) {
         }.getOrNull()
     }
 
-    private val tapEffect: VibrationEffect? = if (!canVibrate || vibrator == null) {
+    private val tapEffect: VibrationEffect? = if (!canVibrate) {
         null
     } else {
-        runCatching {
+        val v = vibrator
+        if (v == null) null else runCatching {
             when {
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) ->
+                    v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) ->
                     VibrationEffect.startComposition()
                         .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.28f)
                         .compose()
