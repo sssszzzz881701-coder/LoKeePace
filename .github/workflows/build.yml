@@ -12,6 +12,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Clean legacy v0.3/v0.4 audio files from overlay branch
+        run: |
+          rm -rf app/src/main/java/com/lokeepace/app/audio \
+                 app/src/main/java/com/lokeepace/app/model/AudioModels.kt \
+                 app/src/main/java/com/lokeepace/app/ui/components/MusicCoachPill.kt \
+                 app/src/main/java/com/lokeepace/app/ui/screens/MusicCoachSheet.kt
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

@@ -1,5 +1,6 @@
-## 0.5.0 (2308-3012) — versionCode 11
-### База управления дорожкой: PiP, Fullscreen, Google Здоровье и плавный OLED-интерфейс
+## 0.5.0 (0258-3112) — versionCode 11
+### База управления дорожкой: PiP, Fullscreen, Google Здоровье, плавный OLED-интерфейс и автоочистка overlay
+- **Автоочистка хвостов `v0.3/v0.4` в CI (`.github/workflows/build.yml`)**: перед сборкой автоматически удаляются оставшиеся на overlay-ветке старые файлы `audio/*`, `AudioModels.kt`, `MusicCoachPill.kt`, `MusicCoachSheet.kt`, чтобы сборка шла строго по чистому коду `v0.5.0`.
 - **Настоящий Android Picture-in-Picture (PiP)**:
   - Включён системный режим «Картинка в картинке» (`supportsPictureInPicture`, `resizeableActivity`, `autoEnterEnabled` во время активной тренировки).
   - Компактный OLED HUD поверх YouTube/браузера (скорость, пульс, дистанция, шаги, время) и системные кнопки управления прямо в окне PiP (`−0.5`, `Пауза/Дальше`, `+0.5`) через `WorkoutForegroundService`.
@@ -14,8 +15,3 @@
   - Убраны переаллокации `Brush` и тяжёлых радиальных градиентов на каждом тике 1 с в `WorkoutScreen` и `TopHeaderBar`.
   - Исправлен баг в `LiveWorkoutHudCard` (передача дельты `±0.5` вместо абсолютной скорости) и отступы кнопок (`contentPadding`, `softWrap = false`).
   - Вторичные вкладки (`Планы`, `Вызовы`, `Статистика`) и плитки разделов (`Обучение`, `Музыка`, `С тренером`, `Прогулки`, `Маршруты`, `Советы`) переведены в лёгкие OLED-заглушки **«Скоро добавлено будет»**.
-
-## 0.4.1 (0746-3012) — versionCode 10
-### Полный откат на чистую базу v0.2.2 (без музыки, тренера и LiteRT)
-- **Полностью удалена вся музыкальная подсистема** (`v0.3.0` / `v0.4.0`): убраны `StableAudio3Engine`, `ModelDownloadManager`, `SentencePieceBpeTokenizer`, `CoachVoiceEngine`, `MusicCoachPill`, `MusicCoachSheet`, зависимость `litert-ynnpack` и разрешения `INTERNET` / `ACCESS_NETWORK_STATE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK`.
-- **Восстановлена лёгкая и быстрая кодовая база `v0.2.2`** с монотонным `versionCode = 10`, чтобы APK ставился поверх `v0.4.0` на OnePlus 15 без удаления данных тренировок.
