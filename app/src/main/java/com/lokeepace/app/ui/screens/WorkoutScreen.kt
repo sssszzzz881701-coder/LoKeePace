@@ -2,6 +2,7 @@ package com.lokeepace.app.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -134,32 +135,28 @@ fun WorkoutScreen(
         )
     }
 
-    val listModifier = if (state.phase == WorkoutPhase.RUNNING) {
-        Modifier.fillMaxSize().statusBarsPadding().keepScreenOn()
+    val headerScrim = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xEE090C10),
+                Color(0xD9090C10),
+                Color(0x88090C10),
+                Color(0x00090C10)
+            )
+        )
+    }
+    val rootModifier = if (state.phase == WorkoutPhase.RUNNING) {
+        Modifier.fillMaxSize().keepScreenOn()
     } else {
-        Modifier.fillMaxSize().statusBarsPadding()
+        Modifier.fillMaxSize()
     }
 
-    LazyColumn(
-        modifier = listModifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item(key = "header") {
-            TopHeaderBar(
-                state = state,
-                activeIconStyle = activeIconStyle,
-                showLargeBrand = true,
-                onOpenRemoteDock = {
-                    onSetRemoteMode(
-                        if (remoteUiMode == RemoteUiMode.TOP_THIRD_DOCK) RemoteUiMode.NONE
-                        else RemoteUiMode.TOP_THIRD_DOCK
-                    )
-                },
-                onOpenBleSheet = onOpenBleSheet,
-                onOpenSettings = onOpenSettings
-            )
-        }
+    Box(modifier = rootModifier) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 116.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
 
         if (remoteUiMode == RemoteUiMode.TOP_THIRD_DOCK) {
             item(key = "remote_dock") {
@@ -202,14 +199,49 @@ fun WorkoutScreen(
             }
         }
 
-        item(key = "health_connect") {
-            HealthConnectStatusCard(
-                authorized = healthAuthorized,
-                writeEnabled = healthWriteEnabled,
-                lastSyncMsg = state.lastHealthSyncMessage,
-                onConnect = onRequestHealthPermissions,
-                onOpenSettings = onOpenSettings
-            )
+        if (!healthAuthorized) {
+            item(key = "health_connect_chip") {
+                val chipShape = remember { RoundedCornerShape(16.dp) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(chipShape)
+                        .background(LoKeeColors.SurfaceCard)
+                        .luminousBorder(chipShape, topColor = Color(0x28FFFFFF))
+                        .clickable { onRequestHealthPermissions() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = LoKeeColors.Coral,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Google Здоровье · только запись",
+                            color = LoKeeColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "Выдать →",
+                        color = LoKeeColors.MintBright,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
         item(key = "library_header") {
@@ -241,6 +273,30 @@ fun WorkoutScreen(
                     onClick = { showStub(right.title) }
                 )
             }
+        }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(headerScrim)
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp)
+        ) {
+            TopHeaderBar(
+                state = state,
+                activeIconStyle = activeIconStyle,
+                showLargeBrand = true,
+                onOpenRemoteDock = {
+                    onSetRemoteMode(
+                        if (remoteUiMode == RemoteUiMode.TOP_THIRD_DOCK) RemoteUiMode.NONE
+                        else RemoteUiMode.TOP_THIRD_DOCK
+                    )
+                },
+                onOpenBleSheet = onOpenBleSheet,
+                onOpenSettings = onOpenSettings
+            )
         }
     }
 }
@@ -331,12 +387,34 @@ private fun HeroQuickStartCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val startBtnShape = remember { RoundedCornerShape(18.dp) }
+            val startSmokeBorder = remember {
+                Brush.linearGradient(
+                    listOf(
+                        LoKeeColors.MintBright.copy(alpha = 0.85f),
+                        LoKeeColors.Cyan.copy(alpha = 0.65f),
+                        Color(0x99B794F6),
+                        Color(0x88F48FB1),
+                        LoKeeColors.MintBright.copy(alpha = 0.78f)
+                    )
+                )
+            }
+            val startSmokeFill = remember {
+                Brush.linearGradient(
+                    listOf(
+                        LoKeeColors.Mint,
+                        Color(0xFF42E0A8),
+                        Color(0xFF56D9BE)
+                    )
+                )
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(54.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(LoKeeColors.Mint)
+                    .clip(startBtnShape)
+                    .background(startSmokeFill)
+                    .border(1.5.dp, startSmokeBorder, startBtnShape)
                     .clickable { onQuickStart() }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center

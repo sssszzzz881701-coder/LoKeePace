@@ -42,6 +42,7 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 object BleUuids {
     val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
@@ -97,7 +98,7 @@ class TreadmillBleController(private val context: Context) {
     private val _treadmillConnected = MutableStateFlow(false)
     val treadmillConnected: StateFlow<Boolean> = _treadmillConnected.asStateFlow()
 
-    private val _treadmillName = MutableStateFlow("RFX T340F")
+    private val _treadmillName = MutableStateFlow("Беговая дорожка")
     val treadmillName: StateFlow<String> = _treadmillName.asStateFlow()
 
     private val _protocolLabel = MutableStateFlow("Не подключена")
@@ -150,11 +151,24 @@ class TreadmillBleController(private val context: Context) {
     private var manualTreadmillDisconnect = true
     private var manualHrDisconnect = true
 
-    private val gattQueueLock = Any()
-    private val gattQueue = ArrayDeque<GattWriteOp>()
+    private val treadmillQueueLock = Any()
+    private val treadmillQueue = ArrayDeque<GattWriteOp>()
     @Volatile
-    private var gattOpInFlight = false
-    private var gattTimeoutJob: Job? = null
+    private var treadmillOpInFlight = false
+    private var treadmillTimeoutJob: Job? = null
+
+    private val hrQueueLock = Any()
+    private val hrQueue = ArrayDeque<GattWriteOp>()
+    @Volatile
+    private var hrOpInFlight = false
+    private var hrTimeoutJob: Job? = null
+
+    @Volatile
+    private var treadmillConnState: Int = BluetoothProfile.STATE_DISCONNECTED
+    @Volatile
+    private var hrConnState: Int = BluetoothProfile.STATE_DISCONNECTED
+    private val hrFirstPacketLogged = AtomicBoolean(false)
+    private var hrNoPacketWatchdogJob: Job? = null
 
     private var keepAliveJob: Job? = null
     private var watchdogJob: Job? = null
@@ -225,6 +239,7 @@ class TreadmillBleController(private val context: Context) {
                 lower.contains("heart") || lower.contains("hr") || lower.contains("polar") ||
                 lower.contains("coospo") || lower.contains("oneplus watch") || lower.contains("watch")
 
+            if (!_showAllDevices.value && !isTreadmill && !isHr) return
             val displayName = name.ifBlank { "BLE ${device.address.takeLast(5)}" }
             val info = BleDeviceInfo(
                 address = device.address,
@@ -270,15 +285,8 @@ class TreadmillBleController(private val context: Context) {
                 scanner.startScan(null, settings, scanCallback)
                 log("Сканирование BLE: все устройства")
             } else {
-                val filters = buildList {
-                    add(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.FTMS_SERVICE)).build())
-                    add(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUuids.HR_SERVICE)).build())
-                    BleUuids.FITSHOW_SERVICES.forEach { uuid ->
-                        add(ScanFilter.Builder().setServiceUuid(ParcelUuid(uuid)).build())
-                    }
-                }
-                scanner.startScan(filters, settings, scanCallback)
-                log("Сканирование BLE: дорожки + пульс (0x180D)")
+                scanner.startScan(emptyList(), settings, scanCallback)
+                log("Сканирование BLE: дорожки + пульс (умный фильтр)")
             }
         }.onFailure {
             log("Не удалось запустить скан: ${it.message}")
@@ -304,6 +312,13 @@ class TreadmillBleController(private val context: Context) {
 
     fun connectTreadmill(address: String) {
         if (!hasConnectPermission()) return
+        val activeAddr = treadmillGatt?.device?.address
+        if (activeAddr != null && activeAddr.equals(address, ignoreCase = true) &&
+            (treadmillConnState == BluetoothProfile.STATE_CONNECTED || treadmillConnState == BluetoothProfile.STATE_CONNECTING)
+        ) {
+            log("Дорожка $address уже подключена — повторное подключение пропущено")
+            return
+        }
         val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: return
         stopScan()
         manualTreadmillDisconnect = false
@@ -312,6 +327,7 @@ class TreadmillBleController(private val context: Context) {
         closeTreadmillGattOnly()
         safetyKeyTripped = false
         ftmsControlGranted = false
+        treadmillConnState = BluetoothProfile.STATE_CONNECTING
         log("Подключение к дорожке $address...")
         updateLinkStatuses(treadmillOverride = LinkHealth.CONNECTING)
         treadmillGatt = device.connectGatt(context, false, treadmillCallback, BluetoothDevice.TRANSPORT_LE)
@@ -329,8 +345,33 @@ class TreadmillBleController(private val context: Context) {
         log("Дорожка отключена")
     }
 
+    private fun clearTreadmillQueue() {
+        treadmillTimeoutJob?.cancel()
+        treadmillTimeoutJob = null
+        synchronized(treadmillQueueLock) {
+            treadmillQueue.clear()
+            treadmillOpInFlight = false
+        }
+    }
+
+    private fun clearHrQueue() {
+        hrTimeoutJob?.cancel()
+        hrTimeoutJob = null
+        synchronized(hrQueueLock) {
+            hrQueue.clear()
+            hrOpInFlight = false
+        }
+    }
+
+    private fun resetHrPacketDiagnostics() {
+        hrNoPacketWatchdogJob?.cancel()
+        hrNoPacketWatchdogJob = null
+        hrFirstPacketLogged.set(false)
+    }
+
     private fun closeTreadmillGattOnly() {
-        gattOpInFlight = false
+        treadmillConnState = BluetoothProfile.STATE_DISCONNECTED
+        clearTreadmillQueue()
         keepAliveJob?.cancel()
         keepAliveJob = null
         fitShowWriteChar = null
@@ -343,12 +384,20 @@ class TreadmillBleController(private val context: Context) {
 
     fun connectHr(address: String) {
         if (!hasConnectPermission()) return
+        val activeAddr = hrGatt?.device?.address
+        if (activeAddr != null && activeAddr.equals(address, ignoreCase = true) &&
+            (hrConnState == BluetoothProfile.STATE_CONNECTED || hrConnState == BluetoothProfile.STATE_CONNECTING)
+        ) {
+            log("Часы/HR $address уже подключены — повторное подключение пропущено")
+            return
+        }
         val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: return
         stopScan()
         manualHrDisconnect = false
         lastHrAddress = address
         hrReconnectJob?.cancel()
         closeHrGattOnly()
+        hrConnState = BluetoothProfile.STATE_CONNECTING
         log("Подключение к пульсометру/часам $address...")
         updateLinkStatuses(hrOverride = LinkHealth.CONNECTING)
         hrGatt = device.connectGatt(context, false, hrCallback, BluetoothDevice.TRANSPORT_LE)
@@ -367,7 +416,9 @@ class TreadmillBleController(private val context: Context) {
     }
 
     private fun closeHrGattOnly() {
-        gattOpInFlight = false
+        hrConnState = BluetoothProfile.STATE_DISCONNECTED
+        clearHrQueue()
+        resetHrPacketDiagnostics()
         runCatching { hrGatt?.disconnect() }
         runCatching { hrGatt?.close() }
         hrGatt = null
@@ -385,28 +436,59 @@ class TreadmillBleController(private val context: Context) {
     // --- Serialized GATT command queue ---
 
     private fun enqueueWrite(op: GattWriteOp, priority: Boolean = false) {
-        synchronized(gattQueueLock) {
-            if (priority) gattQueue.addFirst(op) else gattQueue.addLast(op)
+        val isHr = op.gatt === hrGatt
+        if (isHr) {
+            synchronized(hrQueueLock) {
+                if (priority) hrQueue.addFirst(op) else hrQueue.addLast(op)
+            }
+            drainHrQueue()
+        } else {
+            synchronized(treadmillQueueLock) {
+                if (priority) treadmillQueue.addFirst(op) else treadmillQueue.addLast(op)
+            }
+            drainTreadmillQueue()
         }
-        drainGattQueue()
     }
 
-    private fun drainGattQueue() {
+    private fun drainTreadmillQueue() {
         val op: GattWriteOp
-        synchronized(gattQueueLock) {
-            if (gattOpInFlight) return
-            op = gattQueue.pollFirst() ?: return
-            gattOpInFlight = true
+        synchronized(treadmillQueueLock) {
+            if (treadmillOpInFlight) return
+            op = treadmillQueue.pollFirst() ?: return
+            treadmillOpInFlight = true
         }
-        gattTimeoutJob?.cancel()
-        gattTimeoutJob = scope.launch {
+        treadmillTimeoutJob?.cancel()
+        treadmillTimeoutJob = scope.launch {
             delay(1_500L)
-            if (gattOpInFlight) {
-                log("GATT таймаут операции: ${op.label}")
-                gattOpInFlight = false
-                drainGattQueue()
+            if (treadmillOpInFlight) {
+                log("GATT (дорожка) таймаут: ${op.label}")
+                treadmillOpInFlight = false
+                drainTreadmillQueue()
             }
         }
+        executeGattOp(op, isHr = false)
+    }
+
+    private fun drainHrQueue() {
+        val op: GattWriteOp
+        synchronized(hrQueueLock) {
+            if (hrOpInFlight) return
+            op = hrQueue.pollFirst() ?: return
+            hrOpInFlight = true
+        }
+        hrTimeoutJob?.cancel()
+        hrTimeoutJob = scope.launch {
+            delay(1_500L)
+            if (hrOpInFlight) {
+                log("GATT (часы) таймаут: ${op.label}")
+                hrOpInFlight = false
+                drainHrQueue()
+            }
+        }
+        executeGattOp(op, isHr = true)
+    }
+
+    private fun executeGattOp(op: GattWriteOp, isHr: Boolean) {
         runCatching {
             if (op.desc != null) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -430,18 +512,24 @@ class TreadmillBleController(private val context: Context) {
                     op.gatt.writeCharacteristic(op.char)
                 }
             } else {
-                completeGattOp()
+                completeGattOp(isHr)
             }
         }.onFailure {
             log("GATT ошибка ${op.label}: ${it.message}")
-            completeGattOp()
+            completeGattOp(isHr)
         }
     }
 
-    private fun completeGattOp() {
-        gattTimeoutJob?.cancel()
-        gattOpInFlight = false
-        drainGattQueue()
+    private fun completeGattOp(isHr: Boolean) {
+        if (isHr) {
+            hrTimeoutJob?.cancel()
+            hrOpInFlight = false
+            drainHrQueue()
+        } else {
+            treadmillTimeoutJob?.cancel()
+            treadmillOpInFlight = false
+            drainTreadmillQueue()
+        }
     }
 
     // --- FTMS Control Point Commands (NO incline commands for RFX T340F!) ---
@@ -667,6 +755,7 @@ class TreadmillBleController(private val context: Context) {
     private val treadmillCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                treadmillConnState = BluetoothProfile.STATE_CONNECTED
                 treadmillReconnectAttempt = 0
                 lastTreadmillPacketMs = SystemClock.elapsedRealtime()
                 _treadmillConnected.value = true
@@ -674,7 +763,8 @@ class TreadmillBleController(private val context: Context) {
                 log("Подключено к ${_treadmillName.value}, опрос сервисов...")
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                gattOpInFlight = false
+                treadmillConnState = BluetoothProfile.STATE_DISCONNECTED
+                clearTreadmillQueue()
                 _treadmillConnected.value = false
                 ftmsControlGranted = false
                 keepAliveJob?.cancel()
@@ -728,14 +818,14 @@ class TreadmillBleController(private val context: Context) {
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            completeGattOp()
+            completeGattOp(isHr = false)
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 log("Ошибка записи ${characteristic.uuid.toString().substring(4, 8)}: status=$status")
             }
-            completeGattOp()
+            completeGattOp(isHr = false)
         }
 
         @Deprecated("Deprecated in API 33")
@@ -867,6 +957,7 @@ class TreadmillBleController(private val context: Context) {
     private val hrCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
+                hrConnState = BluetoothProfile.STATE_CONNECTED
                 hrReconnectAttempt = 0
                 lastHrPacketMs = SystemClock.elapsedRealtime()
                 _hrConnected.value = true
@@ -874,7 +965,9 @@ class TreadmillBleController(private val context: Context) {
                 log("Подключены часы/HR: ${_hrDeviceName.value}")
                 gatt.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                gattOpInFlight = false
+                hrConnState = BluetoothProfile.STATE_DISCONNECTED
+                clearHrQueue()
+                resetHrPacketDiagnostics()
                 _hrConnected.value = false
                 _heartRateBpm.value = 0
                 log("Пульсометр отключился (status=$status)")
@@ -893,7 +986,17 @@ class TreadmillBleController(private val context: Context) {
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            completeGattOp()
+            completeGattOp(isHr = true)
+            if (status == BluetoothGatt.GATT_SUCCESS && descriptor.characteristic?.uuid == BleUuids.HR_MEASUREMENT) {
+                hrNoPacketWatchdogJob?.cancel()
+                hrFirstPacketLogged.set(false)
+                hrNoPacketWatchdogJob = scope.launch {
+                    delay(6_000L)
+                    if (!hrFirstPacketLogged.get() && hrConnState == BluetoothProfile.STATE_CONNECTED) {
+                        log("За 6 с после подписки 0x2A37 пульс не пришёл — включи трансляцию пульса (HR Broadcast) на часах")
+                    }
+                }
+            }
         }
 
         @Deprecated("Deprecated in API 33")
@@ -922,6 +1025,11 @@ class TreadmillBleController(private val context: Context) {
         } else {
             bytes[1].toInt() and 0xFF
         }
+        if (hrFirstPacketLogged.compareAndSet(false, true)) {
+            hrNoPacketWatchdogJob?.cancel()
+            hrNoPacketWatchdogJob = null
+            log("Первый пакет пульса получен: $bpm уд/мин (контакт=${if (_hrSensorContact.value) "да" else "нет"})")
+        }
         _heartRateBpm.value = if (_hrSensorContact.value) bpm else 0
     }
 
@@ -930,6 +1038,8 @@ class TreadmillBleController(private val context: Context) {
         disconnectTreadmill()
         disconnectHr()
         watchdogJob?.cancel()
-        gattTimeoutJob?.cancel()
+        treadmillTimeoutJob?.cancel()
+        hrTimeoutJob?.cancel()
+        hrNoPacketWatchdogJob?.cancel()
     }
 }

@@ -47,7 +47,9 @@ import com.lokeepace.app.BuildConfig
 import com.lokeepace.app.debug.CrashLogger
 import com.lokeepace.app.model.AppIconStyle
 import com.lokeepace.app.model.BleDeviceInfo
+import com.lokeepace.app.model.HapticStrength
 import com.lokeepace.app.model.NavCapsuleStyle
+import com.lokeepace.app.ui.components.GentleCapsuleHaptics
 import com.lokeepace.app.ui.components.LoKeeIconMark
 import com.lokeepace.app.ui.theme.LoKeeColors
 import java.io.File
@@ -181,10 +183,16 @@ fun SettingsDialog(
     selectedSplash: AppIconStyle,
     splashEnabled: Boolean,
     navStyle: NavCapsuleStyle,
+    hapticStrength: HapticStrength = HapticStrength.COMFORTABLE,
+    userWeightKg: Int = 78,
+    dailyKcalGoal: Int = 500,
     healthAuthorized: Boolean,
     healthWriteEnabled: Boolean = false,
     blePacketLoggerEnabled: Boolean = false,
     speedMode: TreadmillSpeedMode = TreadmillSpeedMode.PANEL_1_6,
+    onSelectHapticStrength: (HapticStrength) -> Unit = {},
+    onUpdateWeightKg: (Int) -> Unit = {},
+    onUpdateDailyKcalGoal: (Int) -> Unit = {},
     onToggleHealthWrite: (Boolean) -> Unit = {},
     onToggleBlePacketLogger: (Boolean) -> Unit = {},
     onSelectSpeedMode: (TreadmillSpeedMode) -> Unit = {},
@@ -198,13 +206,55 @@ fun SettingsDialog(
     onStartDemoCloud: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val ctx = LocalContext.current
+    val previewHaptics = remember(ctx) { GentleCapsuleHaptics(ctx.applicationContext, hapticStrength) }
+    var activeSection by remember { mutableStateOf(0) } // 0 = Профиль, 1 = Настройки
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = LoKeeColors.SurfaceCard,
         title = {
-            Column {
-                Text("Настройки LoKeePace", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold)
-                Text("v${BuildConfig.VERSION_NAME}", color = LoKeeColors.TextSecondary, fontSize = 11.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (activeSection == 0) "Профиль" else "Настройки",
+                        color = LoKeeColors.TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("v${BuildConfig.VERSION_NAME}", color = LoKeeColors.TextSecondary, fontSize = 11.sp)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LoKeeColors.SurfaceElevated)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("Профиль", "Настройки").forEachIndexed { idx, label ->
+                        val active = activeSection == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (active) LoKeeColors.MintSoft else Color.Transparent)
+                                .clickable { activeSection = idx }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) LoKeeColors.MintBright else LoKeeColors.TextSecondary,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.5.sp
+                            )
+                        }
+                    }
+                }
             }
         },
         text = {
@@ -212,170 +262,301 @@ fun SettingsDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item(key = "icon_header") {
-                    Text("Иконка на рабочем столе (3 варианта)", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-                items(AppIconStyle.entries, key = { it.name }) { style ->
-                    val active = style == selectedIcon
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) LoKeeColors.MintSoft else LoKeeColors.SurfaceElevated)
-                            .border(1.dp, if (active) LoKeeColors.Mint else Color.Transparent, RoundedCornerShape(14.dp))
-                            .clickable { onSelectIcon(style) }
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        LoKeeIconMark(style = style, size = 36.dp, animated = false)
-                        Column {
-                            Text(style.title, color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(style.subtitle, color = LoKeeColors.TextSecondary, fontSize = 11.sp)
-                        }
-                    }
-                }
-
-                item(key = "splash_section") {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Анимация при запуске", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Switch(checked = splashEnabled, onCheckedChange = onToggleSplash)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        AppIconStyle.entries.forEach { st ->
-                            TextButton(onClick = { onSelectSplash(st) }) {
-                                Text(
-                                    text = st.title.substringBefore(" "),
-                                    color = if (st == selectedSplash) LoKeeColors.Cyan else LoKeeColors.TextSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
+                if (activeSection == 0) {
+                    item(key = "profile_metrics") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(LoKeeColors.SurfaceElevated)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Параметры для расчёта", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("Вес", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("Для точности калорий", color = LoKeeColors.TextSecondary, fontSize = 11.sp)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(LoKeeColors.SurfaceCard)
+                                            .clickable { onUpdateWeightKg((userWeightKg - 1).coerceAtLeast(35)) },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("−", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold) }
+                                    Text("$userWeightKg кг", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(LoKeeColors.SurfaceCard)
+                                            .clickable { onUpdateWeightKg((userWeightKg + 1).coerceAtMost(200)) },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("+", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("Цель дня", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("Активные килокалории", color = LoKeeColors.TextSecondary, fontSize = 11.sp)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(LoKeeColors.SurfaceCard)
+                                            .clickable { onUpdateDailyKcalGoal((dailyKcalGoal - 50).coerceAtLeast(100)) },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("−", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold) }
+                                    Text("$dailyKcalGoal", color = LoKeeColors.MintBright, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(LoKeeColors.SurfaceCard)
+                                            .clickable { onUpdateDailyKcalGoal((dailyKcalGoal + 50).coerceAtMost(3000)) },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("+", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold) }
+                                }
                             }
                         }
                     }
-                    TextButton(onClick = onReplaySplash) {
-                        Text("▶ Посмотреть заставку сейчас", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold)
-                    }
-                }
 
-                item(key = "nav_style") {
-                    Text("Стиль нижней капсулы", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        NavCapsuleStyle.entries.forEach { st ->
-                            TextButton(
-                                onClick = { onSelectNavStyle(st) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    item(key = "profile_health_connect") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(LoKeeColors.SurfaceElevated)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Google Здоровье (только запись)", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(
+                                "Передаём только шаги, пульс, скорость, дистанцию и калории. Историю из «Здоровья» не читаем.",
+                                color = LoKeeColors.TextSecondary,
+                                fontSize = 11.5.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Автозапись тренировок", color = LoKeeColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                                Switch(checked = healthWriteEnabled, onCheckedChange = onToggleHealthWrite)
+                            }
+                            Button(
+                                onClick = onRequestHealthPermissions,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (healthAuthorized) LoKeeColors.SurfaceCard else LoKeeColors.Mint,
+                                    contentColor = if (healthAuthorized) LoKeeColors.MintBright else LoKeeColors.MintInk
+                                )
                             ) {
                                 Text(
-                                    text = (if (st == navStyle) "● " else "○ ") + st.title,
-                                    color = if (st == navStyle) LoKeeColors.Mint else LoKeeColors.TextSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp
+                                    if (healthAuthorized) "✓ Права записи выданы" else "Выдать права на запись",
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
-                }
+                } else {
+                    item(key = "haptic_section") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Сила виброотклика (OnePlus 15)", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HapticStrength.entries.forEach { level ->
+                                    val active = level == hapticStrength
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) LoKeeColors.MintSoft else LoKeeColors.SurfaceElevated)
+                                            .border(1.dp, if (active) LoKeeColors.Mint else Color.Transparent, RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                previewHaptics.preview(level)
+                                                onSelectHapticStrength(level)
+                                            }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = level.label,
+                                            color = if (active) LoKeeColors.MintBright else LoKeeColors.TextSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-                item(key = "actions_section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val ctx = LocalContext.current
+                    item(key = "icon_header") {
+                        Text("Иконка на рабочем столе (3 варианта)", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    items(AppIconStyle.entries, key = { it.name }) { style ->
+                        val active = style == selectedIcon
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (active) LoKeeColors.MintSoft else LoKeeColors.SurfaceElevated)
+                                .border(1.dp, if (active) LoKeeColors.Mint else Color.Transparent, RoundedCornerShape(14.dp))
+                                .clickable { onSelectIcon(style) }
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            LoKeeIconMark(style = style, size = 36.dp, animated = false)
+                            Column {
+                                Text(style.title, color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(style.subtitle, color = LoKeeColors.TextSecondary, fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    item(key = "splash_section") {
+                        Spacer(Modifier.height(4.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Запись в Health Connect", color = LoKeeColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                            Switch(checked = healthWriteEnabled, onCheckedChange = onToggleHealthWrite)
+                            Text("Анимация при запуске", color = LoKeeColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Switch(checked = splashEnabled, onCheckedChange = onToggleSplash)
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("BLE Packet Logger (.jsonl.gz)", color = LoKeeColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                            Switch(checked = blePacketLoggerEnabled, onCheckedChange = onToggleBlePacketLogger)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(TreadmillSpeedMode.PANEL_1_6, TreadmillSpeedMode.RUNNING_1_14).forEach { m ->
-                                val active = m == speedMode
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (active) LoKeeColors.MintSoft else LoKeeColors.SurfaceElevated)
-                                        .border(1.dp, if (active) LoKeeColors.Mint else Color.Transparent, RoundedCornerShape(12.dp))
-                                        .clickable { onSelectSpeedMode(m) }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            AppIconStyle.entries.forEach { st ->
+                                TextButton(onClick = { onSelectSplash(st) }) {
                                     Text(
-                                        if (m == TreadmillSpeedMode.PANEL_1_6) "Панель 1–6" else "Бег 1–14",
-                                        color = if (active) LoKeeColors.Mint else LoKeeColors.TextSecondary,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        text = st.title.substringBefore(" "),
+                                        color = if (st == selectedSplash) LoKeeColors.Cyan else LoKeeColors.TextSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
                         }
-                        Button(
-                            onClick = {
-                                val promoIntent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                                val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                                runCatching { ctx.startActivity(promoIntent) }
-                                    .onFailure { runCatching { ctx.startActivity(fallback) } }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LoKeeColors.SurfaceElevated,
-                                contentColor = LoKeeColors.Sky
-                            )
-                        ) {
-                            Text("Уведомления Fluid Cloud", fontWeight = FontWeight.Bold)
+                        TextButton(onClick = onReplaySplash) {
+                            Text("▶ Посмотреть заставку сейчас", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold)
                         }
-                        Button(
-                            onClick = onRequestHealthPermissions,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (healthAuthorized) LoKeeColors.SurfaceElevated else LoKeeColors.Cyan,
-                                contentColor = if (healthAuthorized) LoKeeColors.Mint else Color(0xFF04141F)
-                            )
-                        ) {
-                            Text(
-                                if (healthAuthorized) "✓ Health Connect подключён" else "Подключить Health Connect",
-                                fontWeight = FontWeight.Bold
-                            )
+                    }
+
+                    item(key = "nav_style") {
+                        Text("Стиль нижней капсулы", color = LoKeeColors.Mint, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            NavCapsuleStyle.entries.forEach { st ->
+                                TextButton(
+                                    onClick = { onSelectNavStyle(st) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = (if (st == navStyle) "● " else "○ ") + st.title,
+                                        color = if (st == navStyle) LoKeeColors.Mint else LoKeeColors.TextSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp
+                                    )
+                                }
+                            }
                         }
-                        Button(
-                            onClick = onOpenCrashLogs,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LoKeeColors.SurfaceElevated,
-                                contentColor = LoKeeColors.TextPrimary
-                            )
-                        ) {
-                            Text("Логи и краши (${CrashLogger.listLogs().size})", fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = onStartDemoCloud,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LoKeeColors.SurfaceElevated,
-                                contentColor = LoKeeColors.MintBright
-                            )
-                        ) {
-                            Text("Тест Fluid Cloud (Демо-тренировка)", fontWeight = FontWeight.Bold)
+                    }
+
+                    item(key = "actions_section") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("BLE Packet Logger (.jsonl.gz)", color = LoKeeColors.TextPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                                Switch(checked = blePacketLoggerEnabled, onCheckedChange = onToggleBlePacketLogger)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(TreadmillSpeedMode.PANEL_1_6, TreadmillSpeedMode.RUNNING_1_14).forEach { m ->
+                                    val active = m == speedMode
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (active) LoKeeColors.MintSoft else LoKeeColors.SurfaceElevated)
+                                            .border(1.dp, if (active) LoKeeColors.Mint else Color.Transparent, RoundedCornerShape(12.dp))
+                                            .clickable { onSelectSpeedMode(m) }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            if (m == TreadmillSpeedMode.PANEL_1_6) "Панель 1–6" else "Бег 1–14",
+                                            color = if (active) LoKeeColors.Mint else LoKeeColors.TextSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    val promoIntent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                    val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                    runCatching { ctx.startActivity(promoIntent) }
+                                        .onFailure { runCatching { ctx.startActivity(fallback) } }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LoKeeColors.SurfaceElevated,
+                                    contentColor = LoKeeColors.Sky
+                                )
+                            ) {
+                                Text("Уведомления Fluid Cloud", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = onOpenCrashLogs,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LoKeeColors.SurfaceElevated,
+                                    contentColor = LoKeeColors.TextPrimary
+                                )
+                            ) {
+                                Text("Логи и краши (${CrashLogger.listLogs().size})", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = onStartDemoCloud,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LoKeeColors.SurfaceElevated,
+                                    contentColor = LoKeeColors.MintBright
+                                )
+                            ) {
+                                Text("Тест Fluid Cloud (Демо-тренировка)", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

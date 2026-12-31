@@ -3,6 +3,7 @@ package com.lokeepace.app.data
 import android.content.Context
 import com.lokeepace.app.model.AppIconStyle
 import com.lokeepace.app.model.GoalType
+import com.lokeepace.app.model.HapticStrength
 import com.lokeepace.app.model.NavCapsuleStyle
 import com.lokeepace.app.model.TreadmillSpeedMode
 
@@ -104,4 +105,23 @@ class AppPreferences(context: Context) {
     }
 
     fun getDailyKcalGoal(): Int = prefs.getInt("daily_kcal_goal", 500)
+
+    fun setDailyKcalGoal(goal: Int) {
+        prefs.edit().putInt("daily_kcal_goal", goal.coerceIn(100, 3000)).apply()
+    }
+
+    fun getUserWeightKg(): Int = prefs.getInt("user_weight_kg", 78)
+
+    fun setUserWeightKg(weightKg: Int) {
+        prefs.edit().putInt("user_weight_kg", weightKg.coerceIn(35, 200)).apply()
+    }
+
+    fun getHapticStrength(): HapticStrength {
+        val raw = prefs.getString("haptic_strength", HapticStrength.COMFORTABLE.name)
+        return HapticStrength.entries.firstOrNull { it.name == raw } ?: HapticStrength.COMFORTABLE
+    }
+
+    fun setHapticStrength(strength: HapticStrength) {
+        prefs.edit().putString("haptic_strength", strength.name).apply()
+    }
 }

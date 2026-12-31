@@ -43,7 +43,7 @@ class HealthConnectManager(private val context: Context) {
         HealthPermission.getReadPermission(HeartRateRecord::class)
     )
 
-    val permissions = writePermissions + readPermissions
+    val permissions = writePermissions
 
     fun isAvailable(): Boolean =
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE

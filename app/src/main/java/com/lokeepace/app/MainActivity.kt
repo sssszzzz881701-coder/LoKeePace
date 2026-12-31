@@ -225,6 +225,9 @@ class MainActivity : ComponentActivity() {
                 var showFaqSheet by remember { mutableStateOf(false) }
                 var showCustomIntervalSheet by remember { mutableStateOf(false) }
                 var healthWriteEnabled by remember { mutableStateOf(prefs.isHealthConnectWriteEnabled()) }
+                var hapticStrength by remember { mutableStateOf(prefs.getHapticStrength()) }
+                var userWeightKg by remember { mutableStateOf(prefs.getUserWeightKg()) }
+                var dailyKcalGoal by remember { mutableStateOf(prefs.getDailyKcalGoal()) }
                 var blePacketLoggerEnabled by remember { mutableStateOf(prefs.isBlePacketLoggerEnabled()) }
                 var speedMode by remember { mutableStateOf(prefs.getTreadmillSpeedMode()) }
                 val db = remember { WorkoutForegroundService.ensureDb(this@MainActivity) }
@@ -375,7 +378,7 @@ class MainActivity : ComponentActivity() {
                                 state = workoutState,
                                 activeIconStyle = iconStyle,
                                 todayKcal = todayTotals.kcal,
-                                dailyKcalGoal = prefs.getDailyKcalGoal(),
+                                dailyKcalGoal = dailyKcalGoal,
                                 remoteUiMode = remoteUiMode,
                                 healthAuthorized = healthAuthorized,
                                 healthWriteEnabled = healthWriteEnabled,
@@ -459,7 +462,7 @@ class MainActivity : ComponentActivity() {
                                     activeIconStyle = iconStyle,
                                     todayTotals = todayTotals,
                                     weekPoints = weekPoints,
-                                    dailyKcalGoal = prefs.getDailyKcalGoal(),
+                                    dailyKcalGoal = dailyKcalGoal,
                                     onOpenBleSheet = {
                                         showBleDialog = true
                                         ble.startScan()
@@ -475,6 +478,7 @@ class MainActivity : ComponentActivity() {
                         FloatingNavCapsule(
                             selectedTab = selectedTab,
                             capsuleStyle = navStyle,
+                            hapticStrength = hapticStrength,
                             onSelect = { selectedTab = it },
                             powerSaveMode = isPowerSave,
                             modifier = Modifier.align(Alignment.BottomCenter)
@@ -556,10 +560,25 @@ class MainActivity : ComponentActivity() {
                             selectedSplash = splashStyle,
                             splashEnabled = splashEnabled,
                             navStyle = navStyle,
+                            hapticStrength = hapticStrength,
+                            userWeightKg = userWeightKg,
+                            dailyKcalGoal = dailyKcalGoal,
                             healthAuthorized = healthAuthorized,
                             healthWriteEnabled = healthWriteEnabled,
                             blePacketLoggerEnabled = blePacketLoggerEnabled,
                             speedMode = speedMode,
+                            onSelectHapticStrength = { st ->
+                                hapticStrength = st
+                                prefs.setHapticStrength(st)
+                            },
+                            onUpdateWeightKg = { kg ->
+                                userWeightKg = kg
+                                prefs.setUserWeightKg(kg)
+                            },
+                            onUpdateDailyKcalGoal = { goal ->
+                                dailyKcalGoal = goal
+                                prefs.setDailyKcalGoal(goal)
+                            },
                             onToggleHealthWrite = { en ->
                                 healthWriteEnabled = en
                                 prefs.setHealthConnectWriteEnabled(en)

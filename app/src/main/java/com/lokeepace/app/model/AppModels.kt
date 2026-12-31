@@ -29,6 +29,16 @@ enum class AppIconStyle(
     )
 }
 
+enum class HapticStrength(val baseScale: Float, val label: String) {
+    OFF(0f, "Выкл"),
+    LIGHT(0.38f, "Лёгкий"),
+    COMFORTABLE(0.55f, "Комфорт"),
+    CRISP(0.72f, "Чёткий");
+
+    val tapScale: Float
+        get() = if (this == OFF) 0f else (baseScale + 0.12f).coerceAtMost(0.85f)
+}
+
 enum class NavCapsuleStyle(val title: String) {
     LIQUID_GLASS("Liquid Glass"),
     TONAL_FALLBACK("Tonal (энергосбережение)")
