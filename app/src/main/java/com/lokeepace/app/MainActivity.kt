@@ -23,7 +23,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -352,12 +353,24 @@ class MainActivity : ComponentActivity() {
                             powerSaveMode = isPowerSave
                         )
                 ) {
-                    Crossfade(
-                        targetState = selectedTab,
-                        animationSpec = tween(180),
-                        label = "tabCrossfade"
-                    ) { tab ->
-                        when (tab) {
+                    val pagerState = rememberPagerState(
+                        initialPage = selectedTab.ordinal,
+                        pageCount = { AppTab.entries.size }
+                    )
+                    val demoStaticState = remember { WorkoutState() }
+                    LaunchedEffect(selectedTab) {
+                        if (pagerState.currentPage != selectedTab.ordinal) {
+                            pagerState.scrollToPage(selectedTab.ordinal)
+                        }
+                    }
+
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 3,
+                        userScrollEnabled = false,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (AppTab.entries[page]) {
                             AppTab.WORKOUT -> WorkoutScreen(
                                 state = workoutState,
                                 activeIconStyle = iconStyle,
@@ -411,7 +424,7 @@ class MainActivity : ComponentActivity() {
                             )
                             AppTab.PLANS -> Box(Modifier.fillMaxSize()) {
                                 PlansScreen(
-                                    state = workoutState,
+                                    state = demoStaticState,
                                     activeIconStyle = iconStyle,
                                     onStartBlocks = { _, blocks ->
                                         WorkoutForegroundService.prepareGoal(null)
@@ -430,7 +443,7 @@ class MainActivity : ComponentActivity() {
                             }
                             AppTab.CHALLENGES -> Box(Modifier.fillMaxSize()) {
                                 ChallengesScreen(
-                                    state = workoutState,
+                                    state = demoStaticState,
                                     activeIconStyle = iconStyle,
                                     onOpenBleSheet = {
                                         showBleDialog = true
@@ -442,7 +455,7 @@ class MainActivity : ComponentActivity() {
                             }
                             AppTab.STATS -> Box(Modifier.fillMaxSize()) {
                                 StatsScreen(
-                                    state = workoutState,
+                                    state = demoStaticState,
                                     activeIconStyle = iconStyle,
                                     todayTotals = todayTotals,
                                     weekPoints = weekPoints,

@@ -2,12 +2,12 @@ package com.lokeepace.app.ui.components
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,15 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,22 +61,79 @@ import com.lokeepace.app.model.NavCapsuleStyle
 import com.lokeepace.app.ui.theme.LoKeeColors
 import com.lokeepace.app.ui.theme.luminousBorder
 
-private fun hasHapticMotor(context: Context): Boolean = runCatching {
-    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val vm = context.getSystemService(VibratorManager::class.java)
-        vm?.defaultVibrator
+private class GentleCapsuleHaptics(context: Context) {
+    private val vibrator: Vibrator? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }.getOrNull()
+
+    private val canVibrate: Boolean = runCatching {
+        vibrator != null && vibrator.hasVibrator() && vibrator.hasAmplitudeControl()
+    }.getOrDefault(false)
+
+    private val slideEffect: VibrationEffect? = if (!canVibrate || vibrator == null) {
+        null
     } else {
-        @Suppress("DEPRECATION")
-        context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-    } ?: return false
-    if (!vibrator.hasVibrator()) return false
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        vibrator.hasAmplitudeControl() ||
-            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)
-    } else {
-        vibrator.hasAmplitudeControl()
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK) ->
+                    VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.22f)
+                        .compose()
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK) ->
+                    VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.18f)
+                        .compose()
+                else -> VibrationEffect.createOneShot(6L, 26)
+            }
+        }.getOrNull()
     }
-}.getOrDefault(false)
+
+    private val tapEffect: VibrationEffect? = if (!canVibrate || vibrator == null) {
+        null
+    } else {
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK) ->
+                    VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.28f)
+                        .compose()
+                else -> VibrationEffect.createOneShot(8L, 32)
+            }
+        }.getOrNull()
+    }
+
+    private var lastHapticMs: Long = 0L
+
+    fun slideTick() {
+        val v = vibrator ?: return
+        val effect = slideEffect ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastHapticMs < MIN_INTERVAL_MS) return
+        lastHapticMs = now
+        runCatching { v.vibrate(effect) }
+    }
+
+    fun tapClick() {
+        val v = vibrator ?: return
+        val effect = tapEffect ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastHapticMs < MIN_INTERVAL_MS) return
+        lastHapticMs = now
+        runCatching { v.vibrate(effect) }
+    }
+
+    companion object {
+        private const val MIN_INTERVAL_MS = 45L
+    }
+}
 
 @Composable
 fun FloatingNavCapsule(
@@ -90,25 +144,10 @@ fun FloatingNavCapsule(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val density = LocalDensity.current
-    val hapticsSupported = remember(context) { hasHapticMotor(context) }
+    val haptics = remember(context) { GentleCapsuleHaptics(context.applicationContext) }
     val currentOnSelect by rememberUpdatedState(onSelect)
-
-    val triggerSlideTick = remember(view, hapticsSupported) {
-        {
-            if (hapticsSupported) {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            }
-        }
-    }
-    val triggerTapClick = remember(view, hapticsSupported) {
-        {
-            if (hapticsSupported) {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            }
-        }
-    }
+    val currentSelectedTab by rememberUpdatedState(selectedTab)
 
     val shape = remember { RoundedCornerShape(32.dp) }
     val pillShape = remember { RoundedCornerShape(28.dp) }
@@ -153,40 +192,25 @@ fun FloatingNavCapsule(
             val slotWidth = maxWidth / tabsCount
             val totalWidthPx = with(density) { maxWidth.toPx() }
             val slotWidthPx = totalWidthPx / tabsCount
+            val maxPillX = (totalWidthPx - slotWidthPx).coerceAtLeast(0f)
 
-            val animatedOffset by animateDpAsState(
-                targetValue = slotWidth * selectedTab.ordinal,
+            val animatedOffsetPx by animateFloatAsState(
+                targetValue = slotWidthPx * selectedTab.ordinal,
                 animationSpec = spring(
-                    stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = 0.82f
+                    stiffness = Spring.StiffnessMedium,
+                    dampingRatio = 0.85f
                 ),
-                label = "navPillOffset"
+                label = "navPillOffsetPx"
             )
 
-            val effectiveOffset = if (isDragging) {
-                with(density) { dragPillXPx.toDp() }
-            } else {
-                animatedOffset
-            }
-
-            // Sliding glowing active pill
+            // 120 FPS GPU-only sliding pill (zero layout passes, zero per-frame Brush allocations)
             Box(
                 modifier = Modifier
-                    .offset(x = effectiveOffset)
+                    .graphicsLayer {
+                        translationX = if (isDragging) dragPillXPx else animatedOffsetPx
+                    }
                     .width(slotWidth)
                     .fillMaxHeight()
-                    .drawBehind {
-                        if (isGlass) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(LoKeeColors.MintPill.copy(alpha = 0.30f), Color.Transparent),
-                                    center = Offset(size.width / 2f, size.height / 2f),
-                                    radius = size.width * 0.72f
-                                ),
-                                radius = size.width * 0.72f
-                            )
-                        }
-                    }
                     .clip(pillShape)
                     .background(
                         if (selectedTab == AppTab.WORKOUT) LoKeeColors.MintSoft else LoKeeColors.MintPill
@@ -203,25 +227,23 @@ fun FloatingNavCapsule(
                                 val idx = ((startOffset.x / totalWidthPx) * tabsCount)
                                     .toInt()
                                     .coerceIn(0, tabsCount - 1)
-                                dragPillXPx = (startOffset.x - slotWidthPx / 2f)
-                                    .coerceIn(0f, (totalWidthPx - slotWidthPx).coerceAtLeast(0f))
+                                dragPillXPx = (startOffset.x - slotWidthPx / 2f).coerceIn(0f, maxPillX)
                                 lastDraggedTabIndex = idx
-                                if (tabs[idx] != selectedTab) {
-                                    triggerSlideTick()
+                                if (tabs[idx] != currentSelectedTab) {
+                                    haptics.slideTick()
                                     currentOnSelect(tabs[idx])
                                 }
                             },
                             onHorizontalDrag = { change, _ ->
                                 change.consume()
                                 val x = change.position.x.coerceIn(0f, totalWidthPx)
-                                dragPillXPx = (x - slotWidthPx / 2f)
-                                    .coerceIn(0f, (totalWidthPx - slotWidthPx).coerceAtLeast(0f))
+                                dragPillXPx = (x - slotWidthPx / 2f).coerceIn(0f, maxPillX)
                                 val idx = ((x / totalWidthPx) * tabsCount)
                                     .toInt()
                                     .coerceIn(0, tabsCount - 1)
                                 if (idx != lastDraggedTabIndex) {
                                     lastDraggedTabIndex = idx
-                                    triggerSlideTick()
+                                    haptics.slideTick()
                                     currentOnSelect(tabs[idx])
                                 }
                             },
@@ -248,7 +270,7 @@ fun FloatingNavCapsule(
                                 indication = null
                             ) {
                                 if (tab != selectedTab) {
-                                    triggerTapClick()
+                                    haptics.tapClick()
                                     onSelect(tab)
                                 }
                             },
